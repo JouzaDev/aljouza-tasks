@@ -20,14 +20,8 @@ import {
   PartnerStatus,
   UserRole,
 } from '../types/database';
-import {
-  INITIAL_PROFILES,
-  INITIAL_GOALS,
-  INITIAL_PROJECTS,
-  INITIAL_PARTNERS,
-  INITIAL_TASKS,
-  INITIAL_LOGS,
-} from './mock-data';
+import { readStore, writeStore } from '../store';
+import { INITIAL_PROFILES } from './mock-data';
 
 function isSupabaseConfigured() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -41,13 +35,9 @@ function isSupabaseConfigured() {
   );
 }
 
-// In-memory data store for persistent experience
-let mockTasks: Task[] = [...INITIAL_TASKS];
-let mockGoals: Goal[] = [...INITIAL_GOALS];
-let mockProjects: Project[] = [...INITIAL_PROJECTS];
-let mockPartners: Partner[] = [...INITIAL_PARTNERS];
-let mockLogs: ActivityLog[] = [...INITIAL_LOGS];
-
+// -------------------------------------------------------------
+// Auth Actions
+// -------------------------------------------------------------
 export async function loginWithEmailAndPassword(
   email: string,
   password: string
@@ -78,8 +68,9 @@ export async function loginWithEmailAndPassword(
     }
   }
 
+  const store = readStore();
   const cleanEmail = email.trim().toLowerCase();
-  const profile = INITIAL_PROFILES.find(
+  const profile = store.profiles.find(
     (p) =>
       p.email.toLowerCase() === cleanEmail ||
       cleanEmail.includes(p.full_name.toLowerCase()) ||
@@ -137,8 +128,9 @@ export async function getCurrentUser(): Promise<Profile> {
     }
   }
 
-  const found = INITIAL_PROFILES.find((p) => p.id === demoUserId);
-  return found || INITIAL_PROFILES[0];
+  const store = readStore();
+  const found = store.profiles.find((p) => p.id === demoUserId);
+  return found || store.profiles[0] || INITIAL_PROFILES[0];
 }
 
 export async function switchDemoUser(userId: string) {
@@ -161,11 +153,12 @@ export async function getProfiles(): Promise<Profile[]> {
       console.warn('Supabase getProfiles fallback:', e);
     }
   }
-  return INITIAL_PROFILES;
+  const store = readStore();
+  return store.profiles;
 }
 
 // -------------------------------------------------------------
-// Tasks Actions
+// Tasks Actions (المهام)
 // -------------------------------------------------------------
 export async function getTasks(options?: {
   assignedTo?: string;
@@ -184,7 +177,9 @@ export async function getTasks(options?: {
 
   const effectiveAssignedTo = currentUser.role === 'employee' ? currentUser.id : options?.assignedTo;
 
-  let list = [...mockTasks];
+  const store = readStore();
+  let list = [...store.tasks];
+
   if (effectiveAssignedTo) {
     list = list.filter((t) => t.assigned_to === effectiveAssignedTo);
   }
@@ -253,18 +248,29 @@ export async function createTask(data: {
     updated_at: new Date().toISOString(),
     symbol: randomSymbol,
     is_starred: false,
-    progress_pct: Math.round(Math.random() * 20 + 5) / 10,
+    progress_pct: 0,
   };
 
-  mockTasks.unshift(newTask);
-  mockLogs.unshift({
+  const store = readStore();
+  store.tasks.unshift(newTask);
+  store.logs.unshift({
     id: `l-${Date.now()}`,
     task_id: newTask.id,
     user_id: currentUser.id,
     action: 'إنشاء المهمة',
-    details: `تم إنشاء وإسناد المهمة للموظف.`,
+    details: 'تم إنشاء وإسناد المهمة للموظف.',
     created_at: new Date().toISOString(),
   });
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('tasks').insert([newTask]);
+    } catch (e) {
+      console.warn('Supabase createTask error:', e);
+    }
+  }
 
   revalidatePath('/admin');
   revalidatePath('/admin/tasks');
@@ -277,14 +283,15 @@ export async function createTask(data: {
 
 export async function updateTaskStatus(taskId: string, status: TaskStatus, note?: string) {
   const currentUser = await getCurrentUser();
+  const store = readStore();
 
-  const taskIndex = mockTasks.findIndex((t) => t.id === taskId);
+  const taskIndex = store.tasks.findIndex((t) => t.id === taskId);
   if (taskIndex !== -1) {
-    mockTasks[taskIndex].status = status;
-    mockTasks[taskIndex].updated_at = new Date().toISOString();
+    store.tasks[taskIndex].status = status;
+    store.tasks[taskIndex].updated_at = new Date().toISOString();
   }
 
-  mockLogs.unshift({
+  store.logs.unshift({
     id: `l-${Date.now()}`,
     task_id: taskId,
     user_id: currentUser.id,
@@ -292,6 +299,19 @@ export async function updateTaskStatus(taskId: string, status: TaskStatus, note?
     details: note || `تم تحديث الحالة إلى ${status}`,
     created_at: new Date().toISOString(),
   });
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase
+        .from('tasks')
+        .update({ status, updated_at: new Date().toISOString() })
+        .eq('id', taskId);
+    } catch (e) {
+      console.warn('Supabase updateTaskStatus error:', e);
+    }
+  }
 
   revalidatePath('/admin');
   revalidatePath('/admin/tasks');
@@ -319,6 +339,26 @@ export async function updateTask(
     throw new Error('غير مصرح: تعديل بيانات المهمة متاح للمدير فقط.');
   }
 
+  const store = readStore();
+  const idx = store.tasks.findIndex((t) => t.id === taskId);
+  if (idx !== -1) {
+    store.tasks[idx] = {
+      ...store.tasks[idx],
+      ...data,
+      updated_at: new Date().toISOString(),
+    };
+  }
+
+  store.logs.unshift({
+    id: `l-${Date.now()}`,
+    task_id: taskId,
+    user_id: currentUser.id,
+    action: 'تعديل المهمة',
+    details: 'تم تحديث بيانات وتفاصيل المهمة.',
+    created_at: new Date().toISOString(),
+  });
+  writeStore(store);
+
   if (isSupabaseConfigured()) {
     try {
       const supabase = await createClient();
@@ -334,24 +374,6 @@ export async function updateTask(
     }
   }
 
-  const idx = mockTasks.findIndex((t) => t.id === taskId);
-  if (idx !== -1) {
-    mockTasks[idx] = {
-      ...mockTasks[idx],
-      ...data,
-      updated_at: new Date().toISOString(),
-    };
-  }
-
-  mockLogs.unshift({
-    id: `l-${Date.now()}`,
-    task_id: taskId,
-    user_id: currentUser.id,
-    action: 'تعديل المهمة',
-    details: 'تم تحديث بيانات وتفاصيل المهمة.',
-    created_at: new Date().toISOString(),
-  });
-
   revalidatePath('/admin');
   revalidatePath('/admin/tasks');
   revalidatePath('/admin/goals');
@@ -366,6 +388,11 @@ export async function deleteTask(taskId: string) {
     throw new Error('غير مصرح: حذف المهمة متاح للمدير فقط.');
   }
 
+  const store = readStore();
+  store.tasks = store.tasks.filter((t) => t.id !== taskId);
+  store.logs = store.logs.filter((l) => l.task_id !== taskId);
+  writeStore(store);
+
   if (isSupabaseConfigured()) {
     try {
       const supabase = await createClient();
@@ -374,9 +401,6 @@ export async function deleteTask(taskId: string) {
       console.warn('Supabase deleteTask error:', e);
     }
   }
-
-  mockTasks = mockTasks.filter((t) => t.id !== taskId);
-  mockLogs = mockLogs.filter((l) => l.task_id !== taskId);
 
   revalidatePath('/admin');
   revalidatePath('/admin/tasks');
@@ -387,9 +411,11 @@ export async function deleteTask(taskId: string) {
 }
 
 export async function toggleTaskStar(taskId: string) {
-  const taskIndex = mockTasks.findIndex((t) => t.id === taskId);
+  const store = readStore();
+  const taskIndex = store.tasks.findIndex((t) => t.id === taskId);
   if (taskIndex !== -1) {
-    mockTasks[taskIndex].is_starred = !mockTasks[taskIndex].is_starred;
+    store.tasks[taskIndex].is_starred = !store.tasks[taskIndex].is_starred;
+    writeStore(store);
   }
   revalidatePath('/admin');
   revalidatePath('/admin/tasks');
@@ -409,15 +435,16 @@ export async function approveTask(taskId: string, approved: boolean, note?: stri
     updated_at: new Date().toISOString(),
   };
 
-  const taskIndex = mockTasks.findIndex((t) => t.id === taskId);
+  const store = readStore();
+  const taskIndex = store.tasks.findIndex((t) => t.id === taskId);
   if (taskIndex !== -1) {
-    mockTasks[taskIndex] = {
-      ...mockTasks[taskIndex],
+    store.tasks[taskIndex] = {
+      ...store.tasks[taskIndex],
       ...updates,
     };
   }
 
-  mockLogs.unshift({
+  store.logs.unshift({
     id: `l-${Date.now()}`,
     task_id: taskId,
     user_id: currentUser.id,
@@ -425,6 +452,16 @@ export async function approveTask(taskId: string, approved: boolean, note?: stri
     details: note || (approved ? 'تم اعتماد المهمة بنجاح من المدير' : 'تمت إعادة المهمة مع ملاحظات'),
     created_at: new Date().toISOString(),
   });
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('tasks').update(updates).eq('id', taskId);
+    } catch (e) {
+      console.warn('Supabase approveTask error:', e);
+    }
+  }
 
   revalidatePath('/admin');
   revalidatePath('/admin/tasks');
@@ -435,8 +472,9 @@ export async function approveTask(taskId: string, approved: boolean, note?: stri
 
 export async function addActivityLog(taskId: string, action: string, details?: string) {
   const currentUser = await getCurrentUser();
+  const store = readStore();
 
-  mockLogs.unshift({
+  store.logs.unshift({
     id: `l-${Date.now()}`,
     task_id: taskId,
     user_id: currentUser.id,
@@ -444,6 +482,7 @@ export async function addActivityLog(taskId: string, action: string, details?: s
     details: details || null,
     created_at: new Date().toISOString(),
   });
+  writeStore(store);
 
   revalidatePath('/admin/tasks');
   revalidatePath('/my-tasks');
@@ -451,7 +490,8 @@ export async function addActivityLog(taskId: string, action: string, details?: s
 
 export async function getTaskLogs(taskId: string): Promise<ActivityLog[]> {
   const profiles = await getProfiles();
-  return mockLogs
+  const store = readStore();
+  return store.logs
     .filter((l) => l.task_id === taskId)
     .map((log) => ({
       ...log,
@@ -463,9 +503,9 @@ export async function getTaskLogs(taskId: string): Promise<ActivityLog[]> {
 // Future Goals (الأهداف المستقبلية المرتبطة بالمهام)
 // -------------------------------------------------------------
 export async function getGoals(): Promise<Goal[]> {
-  // Compute progress dynamically based on linked tasks!
-  return mockGoals.map((goal) => {
-    const linkedTasks = mockTasks.filter((t) => t.goal_id === goal.id);
+  const store = readStore();
+  return store.goals.map((goal) => {
+    const linkedTasks = store.tasks.filter((t) => t.goal_id === goal.id);
     const completedTasks = linkedTasks.filter((t) => t.status === 'done');
     const autoProgress =
       linkedTasks.length > 0
@@ -496,7 +536,7 @@ export async function createGoal(data: {
     id: `g-${Date.now()}`,
     title: data.title,
     description: data.description || null,
-    horizon: 'future', // أهداف مستقبلية دائماً حسب التوجيه
+    horizon: 'future',
     phase_priority: data.phase_priority,
     progress: 0,
     target_date: data.target_date || null,
@@ -505,7 +545,19 @@ export async function createGoal(data: {
     created_at: new Date().toISOString(),
   };
 
-  mockGoals.unshift(newGoal);
+  const store = readStore();
+  store.goals.unshift(newGoal);
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('goals').insert([newGoal]);
+    } catch (e) {
+      console.warn('Supabase createGoal error:', e);
+    }
+  }
+
   revalidatePath('/admin');
   revalidatePath('/admin/goals');
   return newGoal;
@@ -517,9 +569,11 @@ export async function updateGoalProgress(goalId: string, progress: number) {
     throw new Error('غير مصرح: تعديل نسبة الهدف للمدير فقط.');
   }
 
-  const idx = mockGoals.findIndex((g) => g.id === goalId);
+  const store = readStore();
+  const idx = store.goals.findIndex((g) => g.id === goalId);
   if (idx !== -1) {
-    mockGoals[idx].progress = Math.min(100, Math.max(0, progress));
+    store.goals[idx].progress = Math.min(100, Math.max(0, progress));
+    writeStore(store);
   }
 
   revalidatePath('/admin');
@@ -543,6 +597,13 @@ export async function updateGoal(
     throw new Error('غير مصرح: تعديل الأهداف متاح للمدير فقط.');
   }
 
+  const store = readStore();
+  const idx = store.goals.findIndex((g) => g.id === goalId);
+  if (idx !== -1) {
+    store.goals[idx] = { ...store.goals[idx], ...data };
+    writeStore(store);
+  }
+
   if (isSupabaseConfigured()) {
     try {
       const supabase = await createClient();
@@ -550,11 +611,6 @@ export async function updateGoal(
     } catch (e) {
       console.warn('Supabase updateGoal error:', e);
     }
-  }
-
-  const idx = mockGoals.findIndex((g) => g.id === goalId);
-  if (idx !== -1) {
-    mockGoals[idx] = { ...mockGoals[idx], ...data };
   }
 
   revalidatePath('/admin');
@@ -568,6 +624,13 @@ export async function deleteGoal(goalId: string) {
     throw new Error('غير مصرح: حذف الأهداف متاح للمدير فقط.');
   }
 
+  const store = readStore();
+  store.goals = store.goals.filter((g) => g.id !== goalId);
+  store.tasks.forEach((t) => {
+    if (t.goal_id === goalId) t.goal_id = null;
+  });
+  writeStore(store);
+
   if (isSupabaseConfigured()) {
     try {
       const supabase = await createClient();
@@ -577,22 +640,18 @@ export async function deleteGoal(goalId: string) {
     }
   }
 
-  mockGoals = mockGoals.filter((g) => g.id !== goalId);
-  mockTasks.forEach((t) => {
-    if (t.goal_id === goalId) t.goal_id = null;
-  });
-
   revalidatePath('/admin');
   revalidatePath('/admin/goals');
   revalidatePath('/admin/tasks');
 }
 
 // -------------------------------------------------------------
-// Projects Actions (المشاريع المنفصلة)
+// Projects Actions (المشاريع المستقلة)
 // -------------------------------------------------------------
 export async function getProjects(): Promise<Project[]> {
-  return mockProjects.map((prj) => {
-    const linkedTasks = mockTasks.filter((t) => t.project_id === prj.id);
+  const store = readStore();
+  return store.projects.map((prj) => {
+    const linkedTasks = store.tasks.filter((t) => t.project_id === prj.id);
     const completed = linkedTasks.filter((t) => t.status === 'done');
     const autoProgress =
       linkedTasks.length > 0
@@ -629,7 +688,19 @@ export async function createProject(data: {
     created_at: new Date().toISOString(),
   };
 
-  mockProjects.unshift(newProject);
+  const store = readStore();
+  store.projects.unshift(newProject);
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('projects').insert([newProject]);
+    } catch (e) {
+      console.warn('Supabase createProject error:', e);
+    }
+  }
+
   revalidatePath('/admin/projects');
   return newProject;
 }
@@ -649,6 +720,13 @@ export async function updateProject(
     throw new Error('غير مصرح: تعديل المشاريع متاح للمدير فقط.');
   }
 
+  const store = readStore();
+  const idx = store.projects.findIndex((p) => p.id === projectId);
+  if (idx !== -1) {
+    store.projects[idx] = { ...store.projects[idx], ...data };
+    writeStore(store);
+  }
+
   if (isSupabaseConfigured()) {
     try {
       const supabase = await createClient();
@@ -656,11 +734,6 @@ export async function updateProject(
     } catch (e) {
       console.warn('Supabase updateProject error:', e);
     }
-  }
-
-  const idx = mockProjects.findIndex((p) => p.id === projectId);
-  if (idx !== -1) {
-    mockProjects[idx] = { ...mockProjects[idx], ...data };
   }
 
   revalidatePath('/admin/projects');
@@ -673,6 +746,13 @@ export async function deleteProject(projectId: string) {
     throw new Error('غير مصرح: حذف المشاريع متاح للمدير فقط.');
   }
 
+  const store = readStore();
+  store.projects = store.projects.filter((p) => p.id !== projectId);
+  store.tasks.forEach((t) => {
+    if (t.project_id === projectId) t.project_id = null;
+  });
+  writeStore(store);
+
   if (isSupabaseConfigured()) {
     try {
       const supabase = await createClient();
@@ -682,11 +762,6 @@ export async function deleteProject(projectId: string) {
     }
   }
 
-  mockProjects = mockProjects.filter((p) => p.id !== projectId);
-  mockTasks.forEach((t) => {
-    if (t.project_id === projectId) t.project_id = null;
-  });
-
   revalidatePath('/admin/projects');
   revalidatePath('/admin/tasks');
 }
@@ -695,8 +770,9 @@ export async function deleteProject(projectId: string) {
 // Success Partners Actions (شركاء النجاح مع مقياس الفاعلية)
 // -------------------------------------------------------------
 export async function getPartners(): Promise<Partner[]> {
-  return mockPartners.map((partner) => {
-    const linkedTasks = mockTasks.filter((t) => t.partner_id === partner.id);
+  const store = readStore();
+  return store.partners.map((partner) => {
+    const linkedTasks = store.tasks.filter((t) => t.partner_id === partner.id);
     const completed = linkedTasks.filter((t) => t.status === 'done');
     return {
       ...partner,
@@ -731,25 +807,57 @@ export async function createPartner(data: {
     created_at: new Date().toISOString(),
   };
 
-  mockPartners.unshift(newPartner);
+  const store = readStore();
+  store.partners.unshift(newPartner);
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('partners').insert([newPartner]);
+    } catch (e) {
+      console.warn('Supabase createPartner error:', e);
+    }
+  }
+
   revalidatePath('/admin/partners');
   return newPartner;
 }
 
 export async function updatePartnerEffectiveness(partnerId: string, rate: number) {
-  const idx = mockPartners.findIndex((p) => p.id === partnerId);
+  const store = readStore();
+  const idx = store.partners.findIndex((p) => p.id === partnerId);
   if (idx !== -1) {
-    mockPartners[idx].effectiveness_rate = Math.min(100, Math.max(0, rate));
+    store.partners[idx].effectiveness_rate = Math.min(100, Math.max(0, rate));
+    writeStore(store);
   }
   revalidatePath('/admin/partners');
 }
 
 export async function addPartnerAction(partnerId: string, actionText: string) {
-  const idx = mockPartners.findIndex((p) => p.id === partnerId);
+  const store = readStore();
+  const idx = store.partners.findIndex((p) => p.id === partnerId);
   if (idx !== -1) {
-    if (!mockPartners[idx].actions_done) mockPartners[idx].actions_done = [];
-    mockPartners[idx].actions_done!.push(actionText);
+    if (!store.partners[idx].actions_done) store.partners[idx].actions_done = [];
+    store.partners[idx].actions_done!.push(actionText);
+    writeStore(store);
   }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const partner = store.partners[idx];
+      const supabase = await createClient();
+      await supabase
+        .from('partners')
+        .update({
+          actions_done: partner?.actions_done,
+        })
+        .eq('id', partnerId);
+    } catch (e) {
+      console.warn('Supabase addPartnerAction error:', e);
+    }
+  }
+
   revalidatePath('/admin/partners');
 }
 
@@ -770,6 +878,13 @@ export async function updatePartner(
     throw new Error('غير مصرح: تعديل بيانات الشركاء متاح للمدير فقط.');
   }
 
+  const store = readStore();
+  const idx = store.partners.findIndex((p) => p.id === partnerId);
+  if (idx !== -1) {
+    store.partners[idx] = { ...store.partners[idx], ...data };
+    writeStore(store);
+  }
+
   if (isSupabaseConfigured()) {
     try {
       const supabase = await createClient();
@@ -777,11 +892,6 @@ export async function updatePartner(
     } catch (e) {
       console.warn('Supabase updatePartner error:', e);
     }
-  }
-
-  const idx = mockPartners.findIndex((p) => p.id === partnerId);
-  if (idx !== -1) {
-    mockPartners[idx] = { ...mockPartners[idx], ...data };
   }
 
   revalidatePath('/admin/partners');
@@ -794,6 +904,13 @@ export async function deletePartner(partnerId: string) {
     throw new Error('غير مصرح: حذف الشركاء متاح للمدير فقط.');
   }
 
+  const store = readStore();
+  store.partners = store.partners.filter((p) => p.id !== partnerId);
+  store.tasks.forEach((t) => {
+    if (t.partner_id === partnerId) t.partner_id = null;
+  });
+  writeStore(store);
+
   if (isSupabaseConfigured()) {
     try {
       const supabase = await createClient();
@@ -802,11 +919,6 @@ export async function deletePartner(partnerId: string) {
       console.warn('Supabase deletePartner error:', e);
     }
   }
-
-  mockPartners = mockPartners.filter((p) => p.id !== partnerId);
-  mockTasks.forEach((t) => {
-    if (t.partner_id === partnerId) t.partner_id = null;
-  });
 
   revalidatePath('/admin/partners');
   revalidatePath('/admin/tasks');
@@ -818,9 +930,11 @@ export async function deletePartnerAction(partnerId: string, actionIndex: number
     throw new Error('غير مصرح: حذف منجزات الشركاء متاح للمدير فقط.');
   }
 
-  const partner = mockPartners.find((p) => p.id === partnerId);
+  const store = readStore();
+  const partner = store.partners.find((p) => p.id === partnerId);
   if (partner && partner.actions_done) {
     partner.actions_done.splice(actionIndex, 1);
+    writeStore(store);
   }
 
   if (isSupabaseConfigured() && partner) {
@@ -845,20 +959,22 @@ export async function deletePartnerAction(partnerId: string, actionIndex: number
 // -------------------------------------------------------------
 export async function getAchievements(): Promise<Achievement[]> {
   const profiles = await getProfiles();
+  const store = readStore();
 
   return profiles.map((p) => {
-    const userTasks = mockTasks.filter((t) => t.assigned_to === p.id);
+    const userTasks = store.tasks.filter((t) => t.assigned_to === p.id);
     const completed = userTasks.filter((t) => t.status === 'done').length;
     const inProgress = userTasks.filter((t) => t.status === 'in_progress').length;
     
-    // Calculate effectiveness score
-    const total = userTasks.length || 1;
-    const effectivenessScore = Math.min(100, Math.round((completed / total) * 100) + (p.role === 'manager' ? 25 : 15));
+    const effectivenessScore =
+      userTasks.length > 0
+        ? Math.round((completed / userTasks.length) * 100)
+        : 0;
 
-    let badge = 'عضو فعال';
-    if (p.role === 'manager') badge = 'القائد الاستراتيجي 👑';
-    else if (completed >= 2) badge = 'نجم الإنجاز 🌟';
-    else if (inProgress >= 1) badge = 'رواد التنفيذ 🚀';
+    let badge = 'عضو في الفريق';
+    if (completed >= 5) badge = 'نجم الإنجاز 🌟';
+    else if (completed >= 1) badge = 'رواد التنفيذ 🚀';
+    else if (p.role === 'manager') badge = 'القائد الاستراتيجي 👑';
 
     return {
       user_id: p.id,
@@ -868,8 +984,8 @@ export async function getAchievements(): Promise<Achievement[]> {
       avatar_badge: p.avatar_badge || (p.role === 'manager' ? '👑' : '⭐'),
       completed_tasks: completed,
       in_progress_tasks: inProgress,
-      goals_contributed: mockGoals.length,
-      effectiveness_score: Math.min(100, effectivenessScore),
+      goals_contributed: store.goals.length,
+      effectiveness_score: effectivenessScore,
       badge,
     };
   });
@@ -912,4 +1028,24 @@ export async function getReportsData(period: 'weekly' | 'monthly' | 'yearly') {
     partnersCount: partners.length,
     achievements,
   };
+}
+
+// -------------------------------------------------------------
+// Clear All Data Action (تفريغ كامل البيانات)
+// -------------------------------------------------------------
+export async function clearAllData() {
+  const currentUser = await getCurrentUser();
+  if (currentUser.role !== 'manager') {
+    throw new Error('غير مصرح: تفريغ البيانات متاح للمدير فقط.');
+  }
+
+  const store = readStore();
+  store.tasks = [];
+  store.goals = [];
+  store.projects = [];
+  store.partners = [];
+  store.logs = [];
+  writeStore(store);
+
+  revalidatePath('/', 'layout');
 }

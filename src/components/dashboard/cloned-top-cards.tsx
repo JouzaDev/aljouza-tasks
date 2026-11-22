@@ -24,8 +24,13 @@ export function ClonedTopCards({ tasks, goals, profiles }: ClonedTopCardsProps) 
 
   const activeCount = tasks.filter((t) => t.status !== 'done').length;
   const completedCount = tasks.filter((t) => t.status === 'done').length;
-  const totalCount = tasks.length || 1;
-  const completionRate = Math.round((completedCount / totalCount) * 100);
+  const completionRate = tasks.length > 0 ? Math.round((completedCount / tasks.length) * 100) : 0;
+
+  const getEmployeeRate = (empTasks: Task[]) => {
+    if (empTasks.length === 0) return '0%';
+    const done = empTasks.filter((t) => t.status === 'done').length;
+    return `${Math.round((done / empTasks.length) * 100)}%`;
+  };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -150,7 +155,7 @@ export function ClonedTopCards({ tasks, goals, profiles }: ClonedTopCardsProps) 
                 م
               </div>
               <span className="text-xs font-bold text-emerald-600 bg-white/70 px-2.5 py-1 rounded-xl">
-                +14%
+                {getEmployeeRate(mohammedTasks)}
               </span>
             </div>
           </div>
@@ -174,7 +179,7 @@ export function ClonedTopCards({ tasks, goals, profiles }: ClonedTopCardsProps) 
                 ر
               </div>
               <span className="text-xs font-bold text-emerald-600 bg-white/70 px-2.5 py-1 rounded-xl">
-                +31%
+                {getEmployeeRate(rehamTasks)}
               </span>
             </div>
           </div>
@@ -198,7 +203,7 @@ export function ClonedTopCards({ tasks, goals, profiles }: ClonedTopCardsProps) 
                 د
               </div>
               <span className="text-xs font-bold text-amber-700 bg-white/70 px-2.5 py-1 rounded-xl">
-                +27%
+                {getEmployeeRate(dinaTasks)}
               </span>
             </div>
           </div>

@@ -12,6 +12,7 @@
   }
 
   body {
+    font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans Arabic', 'Tajawal', sans-serif;
     background-color: var(--bg-ambient);
     color: #18181c;
     font-feature-settings: "rlig" 1, "calt" 1;

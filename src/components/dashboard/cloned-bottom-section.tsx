@@ -21,6 +21,10 @@ export function ClonedBottomSection({
   const [filterTime, setFilterTime] = useState('24h');
   const [filterPriority, setFilterPriority] = useState('all');
 
+  const totalTasksCount = tasks.length;
+  const completedTasksCount = tasks.filter((t) => t.status === 'done').length;
+  const overallRate = totalTasksCount > 0 ? Math.round((completedTasksCount / totalTasksCount) * 100) : 0;
+
   const filteredTasks = tasks.filter((t) => {
     if (filterPriority === 'urgent' && t.priority !== 'urgent') return false;
     if (filterPriority === 'high' && t.priority !== 'high' && t.priority !== 'urgent') return false;
@@ -43,7 +47,7 @@ export function ClonedBottomSection({
               المهام النشطة والأولويات
             </h3>
             <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
-              نسبة التقدم +18.4%
+              نسبة الإنجاز {overallRate}%
             </span>
           </div>
 
@@ -94,7 +98,7 @@ export function ClonedBottomSection({
               {filteredTasks.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="text-center py-8 text-[#8a94a6]">
-                    لا توجد مهام تطابق هذا التصفية.
+                    لا توجد مهام مسجلة حالياً. يمكنك إسناد مهمة جديدة عبر الزر أدناه.
                   </td>
                 </tr>
               ) : (
@@ -129,7 +133,7 @@ export function ClonedBottomSection({
                     {/* Change / Progress Badge in Emerald Green */}
                     <td className="py-3 px-3">
                       <span className="font-bold text-emerald-600 text-xs">
-                        +{task.progress_pct || 11.2}%
+                        {task.status === 'done' ? '100%' : `${task.progress_pct || 0}%`}
                       </span>
                     </td>
 

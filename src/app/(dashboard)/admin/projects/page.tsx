@@ -189,6 +189,11 @@ export default function ProjectsPage() {
           <div className="col-span-full py-16 text-center text-[#8a94a6] bg-white rounded-3xl border border-[#f1f3f7]">
             <FolderGit2 className="w-12 h-12 text-[#ddd6fe] mx-auto mb-2" />
             <p className="font-bold text-sm text-[#18181c]">لا توجد مشاريع مسجلة حالياً</p>
+            <p className="text-xs text-[#8a94a6] mt-1">
+              {isManager
+                ? 'يمكنك إضافة مبادرة أو مشروع جديد من خلال الزر أعلاه'
+                : 'لم يتم تسجيل أي مشاريع بعد'}
+            </p>
           </div>
         ) : (
           projects.map((project) => {

@@ -213,139 +213,151 @@ export default function GoalsPage() {
 
       {/* Goals Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {goals.map((goal) => {
-          const linkedTasks = tasks.filter((t) => t.goal_id === goal.id);
-          const completedCount = linkedTasks.filter((t) => t.status === 'done').length;
-          const pBadge = priorityMap[goal.phase_priority] || priorityMap.high;
+        {goals.length === 0 ? (
+          <div className="col-span-full py-16 text-center text-[#8a94a6] bg-white rounded-3xl border border-[#f1f3f7]">
+            <Target className="w-12 h-12 text-[#ddd6fe] mx-auto mb-2" />
+            <p className="font-bold text-sm text-[#18181c]">لا توجد أهداف مستقبلية مسجلة حالياً</p>
+            <p className="text-xs text-[#8a94a6] mt-1">
+              {isManager
+                ? 'ابدأ بإضافة أول هدف استراتيجي لمنصة مهام الجوزاء عبر الزر أعلاه'
+                : 'لم يتم تسجيل أهداف مستقبلية بعد'}
+            </p>
+          </div>
+        ) : (
+          goals.map((goal) => {
+            const linkedTasks = tasks.filter((t) => t.goal_id === goal.id);
+            const completedCount = linkedTasks.filter((t) => t.status === 'done').length;
+            const pBadge = priorityMap[goal.phase_priority] || priorityMap.high;
 
-          return (
-            <div
-              key={goal.id}
-              className="bg-white rounded-3xl p-5 border border-[#f1f3f7] hover:border-[#ddd6fe] shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
-            >
-              <div>
-                {/* Badges & Actions */}
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2">
-                    <Badge variant={pBadge.variant} size="sm">
-                      {pBadge.label}
-                    </Badge>
-                    <Badge variant={goal.status === 'completed' ? 'emerald' : 'purple'} size="sm">
-                      {goal.status === 'completed' ? 'مكتمل' : 'هدف استراتيجي'}
-                    </Badge>
+            return (
+              <div
+                key={goal.id}
+                className="bg-white rounded-3xl p-5 border border-[#f1f3f7] hover:border-[#ddd6fe] shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
+              >
+                <div>
+                  {/* Badges & Actions */}
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-2">
+                      <Badge variant={pBadge.variant} size="sm">
+                        {pBadge.label}
+                      </Badge>
+                      <Badge variant={goal.status === 'completed' ? 'emerald' : 'purple'} size="sm">
+                        {goal.status === 'completed' ? 'مكتمل' : 'هدف استراتيجي'}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {goal.target_date && (
+                        <span className="text-xs text-[#8a94a6] flex items-center gap-1 font-medium ml-2">
+                          <Calendar className="w-3.5 h-3.5" />
+                          <span>{goal.target_date}</span>
+                        </span>
+                      )}
+                      {isManager && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => handleOpenEdit(goal)}
+                            className="p-1.5 rounded-xl hover:bg-[#f4f7fb] text-[#8a94a6] hover:text-[#7c3aed] transition-colors cursor-pointer"
+                            title="تعديل الهدف"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleOpenDelete(goal.id)}
+                            className="p-1.5 rounded-xl hover:bg-rose-50 text-[#8a94a6] hover:text-rose-600 transition-colors cursor-pointer"
+                            title="حذف الهدف"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    {goal.target_date && (
-                      <span className="text-xs text-[#8a94a6] flex items-center gap-1 font-medium ml-2">
-                        <Calendar className="w-3.5 h-3.5" />
-                        <span>{goal.target_date}</span>
+
+                  <h3 className="text-base font-extrabold text-[#18181c] mb-2">{goal.title}</h3>
+
+                  {goal.description && (
+                    <p className="text-xs text-[#627084] leading-relaxed mb-4">
+                      {goal.description}
+                    </p>
+                  )}
+
+                  {/* Progress Bar (Auto computed from linked tasks) */}
+                  <div className="p-3.5 rounded-2xl bg-[#f8fafd] border border-[#e2e8f0] mb-4 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-bold">
+                      <span className="text-[#627084] flex items-center gap-1.5">
+                        <TrendingUp className="w-4 h-4 text-[#7c3aed]" />
+                        <span>مستوى التقدم الفعلي المحسوب:</span>
                       </span>
-                    )}
-                    {isManager && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleOpenEdit(goal)}
-                          className="p-1.5 rounded-xl hover:bg-[#f4f7fb] text-[#8a94a6] hover:text-[#7c3aed] transition-colors cursor-pointer"
-                          title="تعديل الهدف"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleOpenDelete(goal.id)}
-                          className="p-1.5 rounded-xl hover:bg-rose-50 text-[#8a94a6] hover:text-rose-600 transition-colors cursor-pointer"
-                          title="حذف الهدف"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                      <span className="text-[#18181c] text-sm">{goal.progress}%</span>
+                    </div>
+
+                    <div className="w-full h-2.5 bg-[#e2e8f0] rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-linear-to-r from-[#7c3aed] to-[#38bdf8] rounded-full transition-all duration-500"
+                        style={{ width: `${goal.progress}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] text-[#8a94a6] pt-1">
+                      <span>المهام المنجزة المرتبطة:</span>
+                      <strong className="text-[#18181c]">
+                        {completedCount} من أصل {linkedTasks.length} مهام
+                      </strong>
+                    </div>
+                  </div>
+
+                  {/* Linked Tasks List */}
+                  <div className="mb-4">
+                    <span className="text-xs font-bold text-[#18181c] block mb-2">
+                      المهام الحالية الموجهة لتحقيق هذا الهدف:
+                    </span>
+                    {linkedTasks.length === 0 ? (
+                      <p className="text-[11px] text-[#8a94a6] bg-[#faf8fd] p-2.5 rounded-xl border border-dashed border-[#e2e8f0]">
+                        لم يتم ربط مهام حالية بهذا الهدف بعد. اضغط أدناه لإسناد مهمة.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {linkedTasks.map((task) => (
+                          <div
+                            key={task.id}
+                            className="flex items-center justify-between text-xs p-2 rounded-xl border border-[#f1f3f7] bg-white"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`w-2 h-2 rounded-full ${
+                                  task.status === 'done' ? 'bg-emerald-500' : 'bg-amber-500'
+                                }`}
+                              />
+                              <span className="font-bold text-[#18181c]">{task.title}</span>
+                            </div>
+                            <span className="text-[10px] text-[#8a94a6]">
+                              {task.assigned_profile?.full_name || 'موظف'}
+                            </span>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
                 </div>
 
-                <h3 className="text-base font-extrabold text-[#18181c] mb-2">{goal.title}</h3>
-
-                {goal.description && (
-                  <p className="text-xs text-[#627084] leading-relaxed mb-4">
-                    {goal.description}
-                  </p>
+                {/* Action Button: Link New Task */}
+                {isManager && (
+                  <div className="pt-3 border-t border-[#f1f3f7]">
+                    <Button
+                      onClick={() => handleOpenTaskForGoal(goal.id)}
+                      variant="secondary"
+                      size="sm"
+                      className="w-full"
+                      icon={<Plus className="w-4 h-4 text-[#7c3aed]" />}
+                    >
+                      إسناد مهمة جديدة لتحقيق هذا الهدف
+                    </Button>
+                  </div>
                 )}
-
-                {/* Progress Bar (Auto computed from linked tasks) */}
-                <div className="p-3.5 rounded-2xl bg-[#f8fafd] border border-[#e2e8f0] mb-4 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-[#627084] flex items-center gap-1.5">
-                      <TrendingUp className="w-4 h-4 text-[#7c3aed]" />
-                      <span>مستوى التقدم الفعلي المحسوب:</span>
-                    </span>
-                    <span className="text-[#18181c] text-sm">{goal.progress}%</span>
-                  </div>
-
-                  <div className="w-full h-2.5 bg-[#e2e8f0] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-linear-to-r from-[#7c3aed] to-[#38bdf8] rounded-full transition-all duration-500"
-                      style={{ width: `${goal.progress}%` }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] text-[#8a94a6] pt-1">
-                    <span>المهام المنجزة المرتبطة:</span>
-                    <strong className="text-[#18181c]">
-                      {completedCount} من أصل {linkedTasks.length} مهام
-                    </strong>
-                  </div>
-                </div>
-
-                {/* Linked Tasks List */}
-                <div className="mb-4">
-                  <span className="text-xs font-bold text-[#18181c] block mb-2">
-                    المهام الحالية الموجهة لتحقيق هذا الهدف:
-                  </span>
-                  {linkedTasks.length === 0 ? (
-                    <p className="text-[11px] text-[#8a94a6] bg-[#faf8fd] p-2.5 rounded-xl border border-dashed border-[#e2e8f0]">
-                      لم يتم ربط مهام حالية بهذا الهدف بعد. اضغط أدناه لإسناد مهمة.
-                    </p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {linkedTasks.map((task) => (
-                        <div
-                          key={task.id}
-                          className="flex items-center justify-between text-xs p-2 rounded-xl border border-[#f1f3f7] bg-white"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                task.status === 'done' ? 'bg-emerald-500' : 'bg-amber-500'
-                              }`}
-                            />
-                            <span className="font-bold text-[#18181c]">{task.title}</span>
-                          </div>
-                          <span className="text-[10px] text-[#8a94a6]">
-                            {task.assigned_profile?.full_name || 'موظف'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
               </div>
-
-              {/* Action Button: Link New Task */}
-              {isManager && (
-                <div className="pt-3 border-t border-[#f1f3f7]">
-                  <Button
-                    onClick={() => handleOpenTaskForGoal(goal.id)}
-                    variant="secondary"
-                    size="sm"
-                    className="w-full"
-                    icon={<Plus className="w-4 h-4 text-[#7c3aed]" />}
-                  >
-                    إسناد مهمة جديدة لتحقيق هذا الهدف
-                  </Button>
-                </div>
-              )}
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
 
       {/* Modal: Create Goal */}

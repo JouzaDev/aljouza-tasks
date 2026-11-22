@@ -239,6 +239,11 @@ export default function PartnersPage() {
           <div className="col-span-full py-16 text-center text-[#8a94a6] bg-white rounded-3xl border border-[#f1f3f7]">
             <Building2 className="w-12 h-12 text-[#ddd6fe] mx-auto mb-2" />
             <p className="font-bold text-sm text-[#18181c]">لا يوجد شركاء مسجلين حتى الآن</p>
+            <p className="text-xs text-[#8a94a6] mt-1">
+              {isManager
+                ? 'يمكنك إضافة شريك نجاح جديد وتحديد آلية الشراكة ومقياس فاعليتها عبر الزر أعلاه'
+                : 'لم يتم تسجيل أي شركاء بعد'}
+            </p>
           </div>
         ) : (
           partners.map((partner) => {
