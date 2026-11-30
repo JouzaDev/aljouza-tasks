@@ -118,3 +118,76 @@ export interface ActivityLog {
   details?: string | null;
   created_at: string;
 }
+
+// -------------------------------------------------------------
+// إدارة العملاء (CRM & Clients)
+// -------------------------------------------------------------
+
+export interface ClientService {
+  id: string;
+  client_name: string;
+  phone: string;
+  service_name: string;
+  price: number;
+  employee_id: string;
+  employee?: Profile | null;
+  service_date: string;
+  status: 'completed' | 'in_progress' | 'cancelled';
+  notes?: string | null;
+  created_at?: string;
+}
+
+export interface ClientInquiry {
+  id: string;
+  client_name: string;
+  phone: string;
+  inquired_service: string;
+  reason: string;
+  notes?: string | null;
+  created_at?: string;
+}
+
+export interface ClientAnalytics {
+  totalClients: number;
+  repeatClientsCount: number;
+  totalServicesCount: number;
+  totalRevenue: number;
+  averagePrice: number;
+  minPrice: number;
+  maxPrice: number;
+  priceRange: { min: number; max: number; avg: number };
+  
+  // Top services & seasons
+  topServices: { name: string; count: number; totalRevenue: number }[];
+  seasonalTrends: { period: string; count: number; revenue: number }[];
+  
+  // Top clients (sorted by order count & spend)
+  topClients: {
+    client_name: string;
+    phone: string;
+    servicesCount: number;
+    totalSpent: number;
+    isEligibleForDiscount: boolean;
+    servicesList: string[];
+    lastServiceDate: string;
+  }[];
+  
+  // Top performing employees
+  topEmployees: {
+    employee_id: string;
+    employee_name: string;
+    avatar_badge?: string;
+    job_title?: string;
+    servicesCount: number;
+    totalRevenue: number;
+  }[];
+  
+  // Drop-off / Lost inquiry reasons analysis
+  inquiriesCount: number;
+  topDropoffReasons: {
+    reason: string;
+    count: number;
+    percentage: number;
+  }[];
+  primaryDropoffReason: string;
+}

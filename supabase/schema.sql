@@ -228,3 +228,71 @@ ON CONFLICT (id) DO UPDATE SET
   title = EXCLUDED.title,
   status = EXCLUDED.status,
   manager_approved = EXCLUDED.manager_approved;
+
+-- ==============================================================================
+-- 7. جداول إدارة العملاء (CRM) والتقارير واستفسارات العزوف (جديد)
+-- ==============================================================================
+
+-- 1. جدول خدمات العملاء (سجل الخدمات المسندة للعميل والموظف والأسعار)
+CREATE TABLE IF NOT EXISTS public.client_services (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  service_name TEXT NOT NULL,
+  price NUMERIC NOT NULL CHECK (price >= 0),
+  employee_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  service_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 2. جدول استفسارات العملاء المترددين وتحليل أسباب عدم طلب الخدمة (العملاء اللي يسألون وما يطلبون)
+CREATE TABLE IF NOT EXISTS public.client_inquiries (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  inquired_service TEXT NOT NULL,
+  reason TEXT NOT NULL CHECK (reason IN ('price_high', 'bad_timing', 'service_unavailable', 'competitor', 'other')),
+  notes TEXT,
+  employee_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- فهارس لتسريع استعلامات البحث وإعادة الاستهداف والتقارير
+CREATE INDEX IF NOT EXISTS idx_client_services_phone ON public.client_services(phone);
+CREATE INDEX IF NOT EXISTS idx_client_services_employee ON public.client_services(employee_id);
+CREATE INDEX IF NOT EXISTS idx_client_services_date ON public.client_services(service_date);
+CREATE INDEX IF NOT EXISTS idx_client_inquiries_reason ON public.client_inquiries(reason);
+
+-- تفعيل سياسات الأمان (RLS)
+ALTER TABLE public.client_services ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.client_inquiries ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "View client services" ON public.client_services;
+CREATE POLICY "View client services" ON public.client_services FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Manage client services" ON public.client_services;
+CREATE POLICY "Manage client services" ON public.client_services FOR ALL USING (true);
+
+DROP POLICY IF EXISTS "View client inquiries" ON public.client_inquiries;
+CREATE POLICY "View client inquiries" ON public.client_inquiries FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Manage client inquiries" ON public.client_inquiries;
+CREATE POLICY "Manage client inquiries" ON public.client_inquiries FOR ALL USING (true);
+
+-- إدخال بيانات أولية تجريبية للعملاء
+INSERT INTO public.client_services (id, client_name, phone, service_name, price, employee_id, service_date, notes)
+VALUES
+  ('70000000-0000-0000-0000-000000000001', 'عبدالله التميمي', '0501112233', 'استشارة تحول رقمي', 1500, '22222222-2222-2222-2222-222222222222', CURRENT_DATE - INTERVAL '12 days', 'عميل متميز ومهتم بالحلول الرقمية المتكاملة'),
+  ('70000000-0000-0000-0000-000000000002', 'سارة العتيبي', '0554443322', 'تصميم هوية بصرية كاملة', 3200, '44444444-4444-4444-4444-444444444444', CURRENT_DATE - INTERVAL '25 days', 'تم تسليم الدليل الإرشادي للشعار'),
+  ('70000000-0000-0000-0000-000000000003', 'عبدالله التميمي', '0501112233', 'تطوير موقع تعريفي', 4500, '22222222-2222-2222-2222-222222222222', CURRENT_DATE - INTERVAL '5 days', 'طلب خدمة ثانية - مؤهل للخصم الخاص 15%'),
+  ('70000000-0000-0000-0000-000000000004', 'شركة الأفق المبتكر', '0569998877', 'تنظيم معسكر تدريبي', 8000, '33333333-3333-3333-3333-333333333333', CURRENT_DATE - INTERVAL '40 days', 'تم الإنجاز بالتعاون مع أكاديمية طويق')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.client_inquiries (id, client_name, phone, inquired_service, reason, notes, employee_id)
+VALUES
+  ('80000000-0000-0000-0000-000000000001', 'فهد الدوسري', '0533334455', 'تطوير تطبيق متجر', 'price_high', 'وجد التكلفة أعلى من ميزانيته الحالية، مقترح تقديم باقة مخفضة', '22222222-2222-2222-2222-222222222222'),
+  ('80000000-0000-0000-0000-000000000002', 'نورة الشهري', '0544445566', 'حملة إعلامية متكاملة', 'bad_timing', 'أجلت الحملة إلى الربع الثاني لحين تجهيز منتجها', '44444444-4444-4444-4444-444444444444'),
+  ('80000000-0000-0000-0000-000000000003', 'سلطان القحطاني', '0567778899', 'استشارة تقنية فورية', 'price_high', 'طلب تقسيط الدفع أو الحصول على كود خصم ترويجي', '22222222-2222-2222-2222-222222222222')
+ON CONFLICT (id) DO NOTHING;
+

@@ -19,6 +19,9 @@ import {
   ProjectStatus,
   PartnerStatus,
   UserRole,
+  ClientService,
+  ClientInquiry,
+  ClientAnalytics,
 } from '../types/database';
 import { readStore, writeStore } from '../store';
 import { INITIAL_PROFILES } from './mock-data';
@@ -1031,6 +1034,422 @@ export async function getReportsData(period: 'weekly' | 'monthly' | 'yearly') {
 }
 
 // -------------------------------------------------------------
+// Client Services & CRM Actions (إدارة العملاء والخدمات والاستفسارات)
+// -------------------------------------------------------------
+
+export async function getClientServices(): Promise<ClientService[]> {
+  const store = readStore();
+  const profiles = await getProfiles();
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      const { data } = await supabase
+        .from('client_services')
+        .select('*')
+        .order('service_date', { ascending: false });
+      if (data && data.length > 0) {
+        return data.map((item) => ({
+          ...item,
+          employee: profiles.find((p) => p.id === item.employee_id) || null,
+        }));
+      }
+    } catch (e) {
+      console.warn('Supabase getClientServices error:', e);
+    }
+  }
+
+  return (store.client_services || []).map((cs) => ({
+    ...cs,
+    employee: profiles.find((p) => p.id === cs.employee_id) || null,
+  }));
+}
+
+export async function createClientService(data: {
+  client_name: string;
+  phone: string;
+  service_name: string;
+  price: number;
+  employee_id: string;
+  service_date?: string;
+  notes?: string;
+}) {
+  const newService: ClientService = {
+    id: `cs-${Date.now()}`,
+    client_name: data.client_name.trim(),
+    phone: data.phone.trim(),
+    service_name: data.service_name.trim(),
+    price: Number(data.price) || 0,
+    employee_id: data.employee_id,
+    service_date: data.service_date || new Date().toISOString().split('T')[0],
+    status: 'completed',
+    notes: data.notes?.trim() || null,
+    created_at: new Date().toISOString(),
+  };
+
+  const store = readStore();
+  if (!store.client_services) store.client_services = [];
+  store.client_services.unshift(newService);
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('client_services').insert([newService]);
+    } catch (e) {
+      console.warn('Supabase createClientService error:', e);
+    }
+  }
+
+  revalidatePath('/admin/clients');
+  return newService;
+}
+
+export async function updateClientService(
+  id: string,
+  data: {
+    client_name?: string;
+    phone?: string;
+    service_name?: string;
+    price?: number;
+    employee_id?: string;
+    service_date?: string;
+    notes?: string;
+    status?: 'completed' | 'in_progress' | 'cancelled';
+  }
+) {
+  const store = readStore();
+  const idx = (store.client_services || []).findIndex((s) => s.id === id);
+  if (idx !== -1) {
+    store.client_services[idx] = {
+      ...store.client_services[idx],
+      ...data,
+      price: data.price !== undefined ? Number(data.price) : store.client_services[idx].price,
+    };
+    writeStore(store);
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('client_services').update(data).eq('id', id);
+    } catch (e) {
+      console.warn('Supabase updateClientService error:', e);
+    }
+  }
+
+  revalidatePath('/admin/clients');
+}
+
+export async function deleteClientService(id: string) {
+  const currentUser = await getCurrentUser();
+  if (currentUser.role !== 'manager') {
+    throw new Error('غير مصرح: حذف سجلات العملاء متاح للمدير فقط.');
+  }
+
+  const store = readStore();
+  store.client_services = (store.client_services || []).filter((s) => s.id !== id);
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('client_services').delete().eq('id', id);
+    } catch (e) {
+      console.warn('Supabase deleteClientService error:', e);
+    }
+  }
+
+  revalidatePath('/admin/clients');
+}
+
+export async function getClientInquiries(): Promise<ClientInquiry[]> {
+  const store = readStore();
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      const { data } = await supabase
+        .from('client_inquiries')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (data && data.length > 0) return data;
+    } catch (e) {
+      console.warn('Supabase getClientInquiries error:', e);
+    }
+  }
+
+  return store.client_inquiries || [];
+}
+
+export async function createClientInquiry(data: {
+  client_name: string;
+  phone: string;
+  inquired_service: string;
+  reason: string;
+  notes?: string;
+}) {
+  const newInquiry: ClientInquiry = {
+    id: `inq-${Date.now()}`,
+    client_name: data.client_name.trim(),
+    phone: data.phone.trim(),
+    inquired_service: data.inquired_service.trim(),
+    reason: data.reason.trim(),
+    notes: data.notes?.trim() || null,
+    created_at: new Date().toISOString(),
+  };
+
+  const store = readStore();
+  if (!store.client_inquiries) store.client_inquiries = [];
+  store.client_inquiries.unshift(newInquiry);
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('client_inquiries').insert([newInquiry]);
+    } catch (e) {
+      console.warn('Supabase createClientInquiry error:', e);
+    }
+  }
+
+  revalidatePath('/admin/clients');
+  return newInquiry;
+}
+
+export async function updateClientInquiry(
+  id: string,
+  data: {
+    client_name?: string;
+    phone?: string;
+    inquired_service?: string;
+    reason?: string;
+    notes?: string;
+  }
+) {
+  const store = readStore();
+  const idx = (store.client_inquiries || []).findIndex((i) => i.id === id);
+  if (idx !== -1) {
+    store.client_inquiries[idx] = {
+      ...store.client_inquiries[idx],
+      ...data,
+    };
+    writeStore(store);
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('client_inquiries').update(data).eq('id', id);
+    } catch (e) {
+      console.warn('Supabase updateClientInquiry error:', e);
+    }
+  }
+
+  revalidatePath('/admin/clients');
+}
+
+export async function deleteClientInquiry(id: string) {
+  const currentUser = await getCurrentUser();
+  if (currentUser.role !== 'manager') {
+    throw new Error('غير مصرح: حذف الاستفسارات متاح للمدير فقط.');
+  }
+
+  const store = readStore();
+  store.client_inquiries = (store.client_inquiries || []).filter((i) => i.id !== id);
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('client_inquiries').delete().eq('id', id);
+    } catch (e) {
+      console.warn('Supabase deleteClientInquiry error:', e);
+    }
+  }
+
+  revalidatePath('/admin/clients');
+}
+
+export async function getClientAnalytics(): Promise<ClientAnalytics> {
+  const services = await getClientServices();
+  const inquiries = await getClientInquiries();
+  const profiles = await getProfiles();
+
+  const totalServicesCount = services.length;
+  const totalRevenue = services.reduce((sum, s) => sum + (s.price || 0), 0);
+  const averagePrice = totalServicesCount > 0 ? Math.round(totalRevenue / totalServicesCount) : 0;
+  
+  const prices = services.map((s) => s.price).filter((p) => typeof p === 'number');
+  const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
+  const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
+
+  // Group services by client (using phone or name)
+  const clientMap: Record<
+    string,
+    {
+      client_name: string;
+      phone: string;
+      servicesCount: number;
+      totalSpent: number;
+      servicesList: string[];
+      lastServiceDate: string;
+    }
+  > = {};
+
+  services.forEach((s) => {
+    const key = (s.phone && s.phone.trim()) || s.client_name.trim();
+    if (!clientMap[key]) {
+      clientMap[key] = {
+        client_name: s.client_name,
+        phone: s.phone,
+        servicesCount: 0,
+        totalSpent: 0,
+        servicesList: [],
+        lastServiceDate: s.service_date,
+      };
+    }
+    clientMap[key].servicesCount += 1;
+    clientMap[key].totalSpent += s.price || 0;
+    if (!clientMap[key].servicesList.includes(s.service_name)) {
+      clientMap[key].servicesList.push(s.service_name);
+    }
+    if (s.service_date > clientMap[key].lastServiceDate) {
+      clientMap[key].lastServiceDate = s.service_date;
+    }
+  });
+
+  const clientList = Object.values(clientMap).map((c) => ({
+    ...c,
+    isEligibleForDiscount: c.servicesCount > 1, // خصم خاص اذا العميل طلب اكثر من خدمة
+  }));
+
+  // Sort top clients by services count desc, then total spent desc
+  clientList.sort((a, b) => b.servicesCount - a.servicesCount || b.totalSpent - a.totalSpent);
+
+  const repeatClientsCount = clientList.filter((c) => c.isEligibleForDiscount).length;
+
+  // Most requested services
+  const serviceStatsMap: Record<string, { count: number; totalRevenue: number }> = {};
+  services.forEach((s) => {
+    const name = s.service_name.trim();
+    if (!serviceStatsMap[name]) {
+      serviceStatsMap[name] = { count: 0, totalRevenue: 0 };
+    }
+    serviceStatsMap[name].count += 1;
+    serviceStatsMap[name].totalRevenue += s.price || 0;
+  });
+
+  const topServices = Object.entries(serviceStatsMap)
+    .map(([name, data]) => ({
+      name,
+      count: data.count,
+      totalRevenue: data.totalRevenue,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  // Seasonal Trends (Group by Month: YYYY-MM)
+  const monthNames = [
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
+  ];
+  const seasonMap: Record<string, { count: number; revenue: number }> = {};
+  services.forEach((s) => {
+    if (s.service_date) {
+      const parts = s.service_date.split('-');
+      if (parts.length >= 2) {
+        const monthIdx = parseInt(parts[1], 10) - 1;
+        const periodKey = `${monthNames[monthIdx] || parts[1]} ${parts[0]}`;
+        if (!seasonMap[periodKey]) {
+          seasonMap[periodKey] = { count: 0, revenue: 0 };
+        }
+        seasonMap[periodKey].count += 1;
+        seasonMap[periodKey].revenue += s.price || 0;
+      }
+    }
+  });
+
+  const seasonalTrends = Object.entries(seasonMap).map(([period, d]) => ({
+    period,
+    count: d.count,
+    revenue: d.revenue,
+  }));
+
+  // Top Performing Employees
+  const empMap: Record<string, { count: number; revenue: number }> = {};
+  services.forEach((s) => {
+    if (s.employee_id) {
+      if (!empMap[s.employee_id]) {
+        empMap[s.employee_id] = { count: 0, revenue: 0 };
+      }
+      empMap[s.employee_id].count += 1;
+      empMap[s.employee_id].revenue += s.price || 0;
+    }
+  });
+
+  const topEmployees = Object.entries(empMap)
+    .map(([empId, d]) => {
+      const profile = profiles.find((p) => p.id === empId);
+      return {
+        employee_id: empId,
+        employee_name: profile?.full_name || 'موظف',
+        avatar_badge: profile?.avatar_badge || '⭐',
+        job_title: profile?.job_title || 'أخصائي',
+        servicesCount: d.count,
+        totalRevenue: d.revenue,
+      };
+    })
+    .sort((a, b) => b.servicesCount - a.servicesCount);
+
+  // Inquiries Drop-off Reasons Analysis
+  const reasonsMap: Record<string, number> = {};
+  inquiries.forEach((inq) => {
+    const r = inq.reason.trim();
+    reasonsMap[r] = (reasonsMap[r] || 0) + 1;
+  });
+
+  const totalInquiries = inquiries.length || 1;
+  const topDropoffReasons = Object.entries(reasonsMap)
+    .map(([reason, count]) => ({
+      reason,
+      count,
+      percentage: Math.round((count / totalInquiries) * 100),
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  const primaryDropoffReason =
+    topDropoffReasons.length > 0 ? topDropoffReasons[0].reason : 'لا توجد بيانات كافية';
+
+  return {
+    totalClients: clientList.length,
+    repeatClientsCount,
+    totalServicesCount,
+    totalRevenue,
+    averagePrice,
+    minPrice,
+    maxPrice,
+    priceRange: { min: minPrice, max: maxPrice, avg: averagePrice },
+    topServices,
+    seasonalTrends,
+    topClients: clientList,
+    topEmployees,
+    inquiriesCount: inquiries.length,
+    topDropoffReasons,
+    primaryDropoffReason,
+  };
+}
+
+// -------------------------------------------------------------
 // Clear All Data Action (تفريغ كامل البيانات)
 // -------------------------------------------------------------
 export async function clearAllData() {
@@ -1045,6 +1464,8 @@ export async function clearAllData() {
   store.projects = [];
   store.partners = [];
   store.logs = [];
+  store.client_services = [];
+  store.client_inquiries = [];
   writeStore(store);
 
   revalidatePath('/', 'layout');

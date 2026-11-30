@@ -17,6 +17,7 @@ import {
   X,
   Shield,
   User,
+  Users,
 } from 'lucide-react';
 import { Profile } from '@/lib/types/database';
 import { INITIAL_PROFILES } from '@/lib/supabase/mock-data';
@@ -83,6 +84,12 @@ export function Sidebar({ currentUser }: SidebarProps) {
       badge: 'فاعلية',
     },
     {
+      href: '/admin/clients',
+      label: 'إدارة العملاء',
+      icon: Users,
+      badge: 'CRM',
+    },
+    {
       href: '/admin/achievements',
       label: 'المنجزات',
       icon: Award,
@@ -119,6 +126,12 @@ export function Sidebar({ currentUser }: SidebarProps) {
       href: '/admin/partners',
       label: 'شركاء النجاح',
       icon: Handshake,
+      badge: null,
+    },
+    {
+      href: '/admin/clients',
+      label: 'إدارة العملاء',
+      icon: Users,
       badge: null,
     },
     {

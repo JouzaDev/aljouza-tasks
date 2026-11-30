@@ -1,7 +1,20 @@
 import fs from 'fs';
 import path from 'path';
-import { Task, Goal, Project, Partner, ActivityLog, Profile } from './types/database';
-import { INITIAL_PROFILES } from './supabase/mock-data';
+import {
+  Task,
+  Goal,
+  Project,
+  Partner,
+  ActivityLog,
+  Profile,
+  ClientService,
+  ClientInquiry,
+} from './types/database';
+import {
+  INITIAL_PROFILES,
+  INITIAL_CLIENT_SERVICES,
+  INITIAL_CLIENT_INQUIRIES,
+} from './supabase/mock-data';
 
 export interface DataStore {
   tasks: Task[];
@@ -10,6 +23,8 @@ export interface DataStore {
   partners: Partner[];
   logs: ActivityLog[];
   profiles: (Profile & { password?: string })[];
+  client_services: ClientService[];
+  client_inquiries: ClientInquiry[];
 }
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -23,6 +38,8 @@ function getDefaultStore(): DataStore {
     partners: [],
     logs: [],
     profiles: [...INITIAL_PROFILES],
+    client_services: [...INITIAL_CLIENT_SERVICES],
+    client_inquiries: [...INITIAL_CLIENT_INQUIRIES],
   };
 }
 
@@ -41,7 +58,18 @@ export function readStore(): DataStore {
       projects: Array.isArray(parsed.projects) ? parsed.projects : [],
       partners: Array.isArray(parsed.partners) ? parsed.partners : [],
       logs: Array.isArray(parsed.logs) ? parsed.logs : [],
-      profiles: Array.isArray(parsed.profiles) && parsed.profiles.length > 0 ? parsed.profiles : [...INITIAL_PROFILES],
+      profiles:
+        Array.isArray(parsed.profiles) && parsed.profiles.length > 0
+          ? parsed.profiles
+          : [...INITIAL_PROFILES],
+      client_services:
+        Array.isArray(parsed.client_services) && parsed.client_services.length > 0
+          ? parsed.client_services
+          : [...INITIAL_CLIENT_SERVICES],
+      client_inquiries:
+        Array.isArray(parsed.client_inquiries) && parsed.client_inquiries.length > 0
+          ? parsed.client_inquiries
+          : [...INITIAL_CLIENT_INQUIRIES],
     };
   } catch (err) {
     console.error('Error reading store file, falling back to default store:', err);
