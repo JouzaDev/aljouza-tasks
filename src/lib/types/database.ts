@@ -257,3 +257,33 @@ export interface InvoiceSummaryReport {
   }[];
   invoices: Invoice[];
 }
+
+// -------------------------------------------------------------
+// تقويم الدورات التدريبية وورش العمل (Training Calendar)
+// -------------------------------------------------------------
+
+export type TrainingEventType = 'course' | 'workshop';
+export type DeliveryMode = 'online' | 'in_person';
+export type TrainingEventStatus = 'scheduled' | 'ongoing' | 'completed' | 'cancelled';
+
+export interface TrainingEvent {
+  id: string;
+  title: string;
+  description?: string | null;
+  event_type: TrainingEventType;
+  delivery_mode: DeliveryMode;
+  location_or_link?: string | null;
+  price: number;
+  start_date: string; // YYYY-MM-DD
+  end_date: string;   // YYYY-MM-DD
+  start_time: string; // HH:MM
+  end_time: string;   // HH:MM
+  instructor_id?: string | null;
+  instructor_name?: string | null;
+  instructor?: Profile | null;
+  partner_id?: string | null;
+  capacity?: number | null;
+  status: TrainingEventStatus;
+  created_by?: string | null;
+  created_at?: string;
+}

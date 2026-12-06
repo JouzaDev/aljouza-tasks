@@ -27,6 +27,10 @@ import {
   InvoiceType,
   InvoiceStatus,
   InvoiceSummaryReport,
+  TrainingEvent,
+  TrainingEventType,
+  DeliveryMode,
+  TrainingEventStatus,
 } from '../types/database';
 import { readStore, writeStore } from '../store';
 import { INITIAL_PROFILES } from './mock-data';
@@ -1924,6 +1928,199 @@ export async function getInvoiceSummaryReport(params: {
 }
 
 // -------------------------------------------------------------
+// Training Courses & Workshops Calendar Actions
+// -------------------------------------------------------------
+
+export async function getTrainingEvents(): Promise<TrainingEvent[]> {
+  const store = readStore();
+  const profiles = await getProfiles();
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      const { data } = await supabase
+        .from('training_events')
+        .select('*')
+        .order('start_date', { ascending: true })
+        .order('start_time', { ascending: true });
+      if (data && data.length > 0) {
+        return data.map((ev) => ({
+          ...ev,
+          price: Number(ev.price) || 0,
+          instructor: profiles.find((p) => p.id === ev.instructor_id) || null,
+        }));
+      }
+    } catch (e) {
+      console.warn('Supabase getTrainingEvents error:', e);
+    }
+  }
+
+  return [...(store.training_events || [])]
+    .sort((a, b) => {
+      const dateCmp = (a.start_date || '').localeCompare(b.start_date || '');
+      if (dateCmp !== 0) return dateCmp;
+      return (a.start_time || '').localeCompare(b.start_time || '');
+    })
+    .map((ev) => ({
+      ...ev,
+      instructor: profiles.find((p) => p.id === ev.instructor_id) || null,
+    }));
+}
+
+export async function createTrainingEvent(data: {
+  title: string;
+  description?: string | null;
+  event_type: TrainingEventType;
+  delivery_mode: DeliveryMode;
+  location_or_link?: string | null;
+  price: number;
+  start_date: string;
+  end_date?: string;
+  start_time: string;
+  end_time: string;
+  instructor_id?: string | null;
+  instructor_name?: string | null;
+  partner_id?: string | null;
+  capacity?: number | null;
+  status?: TrainingEventStatus;
+}): Promise<TrainingEvent> {
+  const currentUser = await getCurrentUser();
+  const store = readStore();
+
+  const startDate = data.start_date;
+  const endDate =
+    data.end_date && data.end_date >= startDate ? data.end_date : startDate;
+
+  const newEvent: TrainingEvent = {
+    id: crypto.randomUUID(),
+    title: data.title.trim(),
+    description: data.description?.trim() || null,
+    event_type: data.event_type,
+    delivery_mode: data.delivery_mode,
+    location_or_link: data.location_or_link?.trim() || null,
+    price: Math.max(0, Number(data.price) || 0),
+    start_date: startDate,
+    end_date: endDate,
+    start_time: data.start_time,
+    end_time: data.end_time,
+    instructor_id: data.instructor_id || null,
+    instructor_name: data.instructor_name?.trim() || null,
+    partner_id: data.partner_id || null,
+    capacity: data.capacity ? Number(data.capacity) : null,
+    status: data.status || 'scheduled',
+    created_by: currentUser.id,
+    created_at: new Date().toISOString(),
+  };
+
+  store.training_events = [...(store.training_events || []), newEvent];
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      const dbPayload = {
+        ...newEvent,
+        instructor_id: isUuid(newEvent.instructor_id) ? newEvent.instructor_id : null,
+        partner_id: isUuid(newEvent.partner_id) ? newEvent.partner_id : null,
+        created_by: isUuid(newEvent.created_by) ? newEvent.created_by : null,
+      };
+      await supabase.from('training_events').insert([dbPayload]);
+    } catch (e) {
+      console.warn('Supabase createTrainingEvent error:', e);
+    }
+  }
+
+  revalidatePath('/calendar');
+  return newEvent;
+}
+
+export async function updateTrainingEvent(
+  id: string,
+  data: {
+    title?: string;
+    description?: string | null;
+    event_type?: TrainingEventType;
+    delivery_mode?: DeliveryMode;
+    location_or_link?: string | null;
+    price?: number;
+    start_date?: string;
+    end_date?: string;
+    start_time?: string;
+    end_time?: string;
+    instructor_id?: string | null;
+    instructor_name?: string | null;
+    partner_id?: string | null;
+    capacity?: number | null;
+    status?: TrainingEventStatus;
+  }
+) {
+  const store = readStore();
+  const idx = (store.training_events || []).findIndex((ev) => ev.id === id);
+  let updated: TrainingEvent | null = null;
+
+  if (idx !== -1) {
+    const current = store.training_events[idx];
+    const nextStartDate = data.start_date ?? current.start_date;
+    const rawEndDate = data.end_date ?? current.end_date;
+    const nextEndDate = rawEndDate >= nextStartDate ? rawEndDate : nextStartDate;
+
+    updated = {
+      ...current,
+      ...data,
+      title: data.title !== undefined ? data.title.trim() : current.title,
+      price: data.price !== undefined ? Math.max(0, Number(data.price) || 0) : current.price,
+      start_date: nextStartDate,
+      end_date: nextEndDate,
+    };
+    store.training_events[idx] = updated;
+    writeStore(store);
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      const dbData = {
+        ...data,
+        ...(updated ? { start_date: updated.start_date, end_date: updated.end_date } : {}),
+        ...(data.instructor_id !== undefined
+          ? { instructor_id: isUuid(data.instructor_id) ? data.instructor_id : null }
+          : {}),
+        ...(data.partner_id !== undefined
+          ? { partner_id: isUuid(data.partner_id) ? data.partner_id : null }
+          : {}),
+      };
+      await supabase.from('training_events').update(dbData).eq('id', id);
+    } catch (e) {
+      console.warn('Supabase updateTrainingEvent error:', e);
+    }
+  }
+
+  revalidatePath('/calendar');
+}
+
+export async function deleteTrainingEvent(id: string) {
+  const currentUser = await getCurrentUser();
+  if (currentUser.role !== 'manager') {
+    throw new Error('غير مصرح: حذف الدورات التدريبية متاح للمدير فقط.');
+  }
+
+  const store = readStore();
+  store.training_events = (store.training_events || []).filter((ev) => ev.id !== id);
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('training_events').delete().eq('id', id);
+    } catch (e) {
+      console.warn('Supabase deleteTrainingEvent error:', e);
+    }
+  }
+
+  revalidatePath('/calendar');
+}
+
+// -------------------------------------------------------------
 // Clear All Data Action (تفريغ كامل البيانات)
 // -------------------------------------------------------------
 export async function clearAllData() {
@@ -1941,6 +2138,7 @@ export async function clearAllData() {
   store.client_services = [];
   store.client_inquiries = [];
   store.invoices = [];
+  store.training_events = [];
   writeStore(store);
 
   revalidatePath('/', 'layout');

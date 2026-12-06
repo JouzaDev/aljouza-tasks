@@ -19,6 +19,7 @@ import {
   User,
   Users,
   Receipt,
+  CalendarDays,
 } from 'lucide-react';
 import { Profile } from '@/lib/types/database';
 import { INITIAL_PROFILES } from '@/lib/supabase/mock-data';
@@ -97,6 +98,12 @@ export function Sidebar({ currentUser }: SidebarProps) {
       badge: 'مالي',
     },
     {
+      href: '/calendar',
+      label: 'كالندر الدورات',
+      icon: CalendarDays,
+      badge: 'زمني',
+    },
+    {
       href: '/admin/achievements',
       label: 'المنجزات',
       icon: Award,
@@ -145,6 +152,12 @@ export function Sidebar({ currentUser }: SidebarProps) {
       href: '/admin/invoices',
       label: 'الفواتير',
       icon: Receipt,
+      badge: null,
+    },
+    {
+      href: '/calendar',
+      label: 'كالندر الدورات',
+      icon: CalendarDays,
       badge: null,
     },
     {

@@ -410,6 +410,73 @@ VALUES
     '22222222-2222-2222-2222-222222222222',
     'فاتورة مبدئية (عرض سعر) صالحة لمدة 14 يوماً'
   )
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
+
+-- ==============================================================================
+-- 9. جدول تقويم الدورات التدريبية وورش العمل (Training Courses & Workshops)
+-- ==============================================================================
+
+CREATE TABLE IF NOT EXISTS public.training_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title TEXT NOT NULL,
+  description TEXT,
+  event_type TEXT NOT NULL DEFAULT 'course' CHECK (event_type IN ('course', 'workshop')),
+  delivery_mode TEXT NOT NULL DEFAULT 'online' CHECK (delivery_mode IN ('online', 'in_person')),
+  location_or_link TEXT,
+  price NUMERIC NOT NULL DEFAULT 0 CHECK (price >= 0),
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  start_time TEXT NOT NULL,
+  end_time TEXT NOT NULL,
+  instructor_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  instructor_name TEXT,
+  partner_id UUID REFERENCES public.partners(id) ON DELETE SET NULL,
+  capacity INTEGER,
+  status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'ongoing', 'completed', 'cancelled')),
+  created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_training_events_dates ON public.training_events(start_date, end_date);
+CREATE INDEX IF NOT EXISTS idx_training_events_type ON public.training_events(event_type, delivery_mode);
+
+ALTER TABLE public.training_events ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "View training events" ON public.training_events;
+CREATE POLICY "View training events" ON public.training_events FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Manage training events" ON public.training_events;
+CREATE POLICY "Manage training events" ON public.training_events FOR ALL USING (true);
+
+INSERT INTO public.training_events (
+  id, title, description, event_type, delivery_mode, location_or_link, price,
+  start_date, end_date, start_time, end_time, instructor_id, instructor_name, capacity, status
+)
+VALUES
+  (
+    'a1000000-0000-0000-0000-000000000001',
+    'ورشة عمل: بناء الهوية الرقمية وتجربة العميل',
+    'ورشة تطبيقية مركزة لبناء الهوية البصرية وتحسين نقاط التماس مع العملاء.',
+    'workshop', 'online', 'بث مباشر عبر Zoom — رابط القاعة التفاعلية', 250,
+    '2026-12-08', '2026-12-08', '16:00', '18:30',
+    '44444444-4444-4444-4444-444444444444', 'دينا', 40, 'scheduled'
+  ),
+  (
+    'a1000000-0000-0000-0000-000000000002',
+    'دورة تدريبية: أساسيات الذكاء الاصطناعي في إدارة الأعمال',
+    'دورة مكثفة لمدة 3 أيام لتطبيق أدوات الذكاء الاصطناعي في التسويق والإنتاجية.',
+    'course', 'in_person', 'مقر منصة الجوزاء — قاعة الإبداع الرئيسية', 1200,
+    '2026-12-14', '2026-12-16', '17:00', '20:30',
+    '22222222-2222-2222-2222-222222222222', 'محمد', 25, 'scheduled'
+  ),
+  (
+    'a1000000-0000-0000-0000-000000000003',
+    'ورشة تعريفية مفتوحة: التخطيط الاستراتيجي لمشاريع 2027',
+    'ورشة مجانية مفتوحة لرواد الأعمال لترتيب أولويات العام الجديد.',
+    'workshop', 'online', 'منصة الجوزاء — البث التفاعلي', 0,
+    '2026-12-21', '2026-12-21', '19:00', '21:00',
+    '11111111-1111-1111-1111-111111111111', 'جوزاء', 100, 'scheduled'
+  )
+ON CONFLICT DO NOTHING;
 
 
