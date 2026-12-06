@@ -13,11 +13,17 @@ import {
   updateClientInquiry,
   deleteClientInquiry,
   getClientAnalytics,
+  getInvoices,
+  createInvoiceFromService,
+  createInvoice,
+  convertProformaToFinal,
+  updateInvoice,
 } from '@/lib/supabase/actions';
 import { Header } from '@/components/layout/header';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Badge } from '@/components/ui/badge';
+import { InvoicePreviewModal } from '@/components/invoices/invoice-preview-modal';
 import {
   Users,
   Phone,
@@ -40,12 +46,16 @@ import {
   HelpCircle,
   BarChart3,
   Sparkles,
+  Receipt,
+  Eye,
+  Clock,
 } from 'lucide-react';
 import {
   ClientService,
   ClientInquiry,
   ClientAnalytics,
   Profile,
+  Invoice,
 } from '@/lib/types/database';
 
 export default function ClientsCRMPage() {
@@ -53,8 +63,20 @@ export default function ClientsCRMPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [services, setServices] = useState<ClientService[]>([]);
   const [inquiries, setInquiries] = useState<ClientInquiry[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [analytics, setAnalytics] = useState<ClientAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // Invoice Preview & Quick Proforma Modal
+  const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
+  const [generatingServiceId, setGeneratingServiceId] = useState<string | null>(null);
+  const [invoiceActionLoading, setInvoiceActionLoading] = useState(false);
+  const [proformaModalOpen, setProformaModalOpen] = useState(false);
+  const [proformaClientName, setProformaClientName] = useState('');
+  const [proformaPhone, setProformaPhone] = useState('');
+  const [proformaServiceName, setProformaServiceName] = useState('');
+  const [proformaPrice, setProformaPrice] = useState<number | ''>('');
+  const [proformaNotes, setProformaNotes] = useState('');
 
   // Active view tab: 'services' | 'inquiries' | 'analytics'
   const [activeTab, setActiveTab] = useState<'services' | 'inquiries' | 'analytics'>('services');
@@ -72,6 +94,7 @@ export default function ClientsCRMPage() {
   const [servicePrice, setServicePrice] = useState<number | ''>('');
   const [serviceEmployeeId, setServiceEmployeeId] = useState('');
   const [serviceDate, setServiceDate] = useState(new Date().toISOString().split('T')[0]);
+  const [serviceStatus, setServiceStatus] = useState<'completed' | 'in_progress' | 'cancelled'>('completed');
   const [serviceNotes, setServiceNotes] = useState('');
 
   // Modal: Add/Edit Inquiry
@@ -92,18 +115,20 @@ export default function ClientsCRMPage() {
 
   const loadData = async () => {
     try {
-      const [u, pr, cs, inq, an] = await Promise.all([
+      const [u, pr, cs, inq, an, invs] = await Promise.all([
         getCurrentUser(),
         getProfiles(),
         getClientServices(),
         getClientInquiries(),
         getClientAnalytics(),
+        getInvoices(),
       ]);
       setCurrentUser(u);
       setProfiles(pr);
       setServices(cs);
       setInquiries(inq);
       setAnalytics(an);
+      setInvoices(invs);
 
       if (pr.length > 0 && !serviceEmployeeId) {
         setServiceEmployeeId(pr.find((p) => p.role === 'employee')?.id || pr[0].id);
@@ -140,6 +165,7 @@ export default function ClientsCRMPage() {
     setServiceName('');
     setServicePrice('');
     setServiceDate(new Date().toISOString().split('T')[0]);
+    setServiceStatus('completed');
     setServiceNotes('');
     setServiceModalOpen(true);
   };
@@ -153,6 +179,7 @@ export default function ClientsCRMPage() {
     setServicePrice(item.price);
     setServiceEmployeeId(item.employee_id);
     setServiceDate(item.service_date);
+    setServiceStatus(item.status || 'completed');
     setServiceNotes(item.notes || '');
     setServiceModalOpen(true);
   };
@@ -172,6 +199,7 @@ export default function ClientsCRMPage() {
           price: Number(servicePrice),
           employee_id: serviceEmployeeId,
           service_date: serviceDate,
+          status: serviceStatus,
           notes: serviceNotes.trim() || undefined,
         });
       } else {
@@ -182,6 +210,7 @@ export default function ClientsCRMPage() {
           price: Number(servicePrice),
           employee_id: serviceEmployeeId,
           service_date: serviceDate,
+          status: serviceStatus,
           notes: serviceNotes.trim() || undefined,
         });
       }
@@ -189,6 +218,92 @@ export default function ClientsCRMPage() {
       await loadData();
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  // Generate or open invoice for a completed service
+  const handleGenerateServiceInvoice = async (service: ClientService) => {
+    const existingInv = invoices.find(
+      (inv) =>
+        inv.client_service_id === service.id &&
+        inv.invoice_type === 'final' &&
+        inv.status !== 'cancelled'
+    );
+    if (existingInv) {
+      setPreviewInvoice(existingInv);
+      return;
+    }
+
+    setGeneratingServiceId(service.id);
+    try {
+      const created = await createInvoiceFromService(service.id);
+      await loadData();
+      setPreviewInvoice(created);
+    } finally {
+      setGeneratingServiceId(null);
+    }
+  };
+
+  // Open quick proforma modal from an inquiry
+  const handleOpenProformaFromInquiry = (inq: ClientInquiry) => {
+    setProformaClientName(inq.client_name);
+    setProformaPhone(inq.phone);
+    setProformaServiceName(inq.inquired_service);
+    setProformaPrice('');
+    setProformaNotes(inq.notes || 'فاتورة مبدئية وعرض سعر خاص بناءً على الاستفسار');
+    setProformaModalOpen(true);
+  };
+
+  const handleSubmitProformaFromInquiry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!proformaClientName.trim() || !proformaServiceName.trim() || proformaPrice === '') return;
+    setSubmitting(true);
+    try {
+      const nextWeek = new Date();
+      nextWeek.setDate(nextWeek.getDate() + 14);
+      const created = await createInvoice({
+        invoice_type: 'proforma',
+        status: 'proforma',
+        is_external_client: true,
+        client_name: proformaClientName.trim(),
+        client_phone: proformaPhone.trim() || null,
+        items: [
+          {
+            description: proformaServiceName.trim(),
+            quantity: 1,
+            unit_price: Number(proformaPrice),
+          },
+        ],
+        due_date: nextWeek.toISOString().split('T')[0],
+        notes: proformaNotes.trim() || null,
+      });
+      setProformaModalOpen(false);
+      await loadData();
+      setPreviewInvoice(created);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePreviewConvertToFinal = async (inv: Invoice) => {
+    setInvoiceActionLoading(true);
+    try {
+      const updated = await convertProformaToFinal(inv.id, false);
+      if (updated) setPreviewInvoice(updated);
+      await loadData();
+    } finally {
+      setInvoiceActionLoading(false);
+    }
+  };
+
+  const handlePreviewMarkPaid = async (inv: Invoice) => {
+    setInvoiceActionLoading(true);
+    try {
+      await updateInvoice(inv.id, { status: 'paid' });
+      setPreviewInvoice({ ...inv, status: 'paid' });
+      await loadData();
+    } finally {
+      setInvoiceActionLoading(false);
     }
   };
 
@@ -298,7 +413,8 @@ export default function ClientsCRMPage() {
   });
 
   return (
-    <div className="space-y-6">
+    <>
+    <div className={previewInvoice ? 'print:hidden space-y-6' : 'space-y-6'}>
       {/* Header */}
       <Header currentUser={currentUser} />
 
@@ -484,14 +600,15 @@ export default function ClientsCRMPage() {
                     <th className="py-3 px-4">السعر</th>
                     <th className="py-3 px-4">الموظف المنفذ</th>
                     <th className="py-3 px-4">تاريخ التنفيذ</th>
-                    <th className="py-3 px-4">ميزة الخصم</th>
+                    <th className="py-3 px-4">الحالة والخصم</th>
+                    <th className="py-3 px-4">الفاتورة</th>
                     <th className="py-3 px-4 text-center">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#f1f3f7]">
                   {filteredServices.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-12 text-center text-xs text-[#8a94a6]">
+                      <td colSpan={9} className="py-12 text-center text-xs text-[#8a94a6]">
                         لا توجد خدمات مسجلة مطابقة للبحث
                       </td>
                     </tr>
@@ -500,6 +617,13 @@ export default function ClientsCRMPage() {
                       const clientKey = item.phone.trim() || item.client_name.trim();
                       const ordersCount = clientServiceCountMap[clientKey] || 1;
                       const hasDiscount = ordersCount > 1;
+                      const isCompleted = !item.status || item.status === 'completed';
+                      const linkedInvoice = invoices.find(
+                        (inv) =>
+                          inv.client_service_id === item.id &&
+                          inv.invoice_type === 'final' &&
+                          inv.status !== 'cancelled'
+                      );
 
                       return (
                         <tr key={item.id} className="hover:bg-[#f8fafd] transition-colors group">
@@ -559,17 +683,60 @@ export default function ClientsCRMPage() {
                             {item.service_date}
                           </td>
 
-                          {/* Discount Eligibility Badge */}
+                          {/* Status & Discount Eligibility Badges */}
                           <td className="py-3.5 px-4">
-                            {hasDiscount ? (
-                              <Badge variant="purple" size="sm" className="gap-1">
-                                <Gift className="w-3 h-3 text-[#7c3aed]" />
-                                <span>مستحق خصم خاص</span>
-                              </Badge>
+                            <div className="flex flex-col items-start gap-1">
+                              {item.status === 'in_progress' ? (
+                                <Badge variant="amber" size="sm" className="gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  <span>قيد التنفيذ</span>
+                                </Badge>
+                              ) : item.status === 'cancelled' ? (
+                                <Badge variant="rose" size="sm">
+                                  ملغاة
+                                </Badge>
+                              ) : (
+                                <Badge variant="emerald" size="sm" className="gap-1">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>منجزة</span>
+                                </Badge>
+                              )}
+                              {hasDiscount && (
+                                <Badge variant="purple" size="sm" className="gap-1">
+                                  <Gift className="w-3 h-3 text-[#7c3aed]" />
+                                  <span>مستحق خصم خاص</span>
+                                </Badge>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Generate / View Invoice Button for Completed Services */}
+                          <td className="py-3.5 px-4">
+                            {isCompleted ? (
+                              linkedInvoice ? (
+                                <button
+                                  onClick={() => setPreviewInvoice(linkedInvoice)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-[11px] font-bold transition-colors cursor-pointer"
+                                  title="عرض وطباعة الفاتورة الصادرة"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span dir="ltr">{linkedInvoice.invoice_number}</span>
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => handleGenerateServiceInvoice(item)}
+                                  disabled={generatingServiceId === item.id}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f5f0ff] text-[#7c3aed] hover:bg-[#ede9fe] border border-[#e9d5ff] text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                                  title="توليد فاتورة للخدمة المنجزة"
+                                >
+                                  <Receipt className="w-3.5 h-3.5" />
+                                  <span>
+                                    {generatingServiceId === item.id ? 'جاري التوليد...' : 'توليد فاتورة'}
+                                  </span>
+                                </button>
+                              )
                             ) : (
-                              <Badge variant="slate" size="sm">
-                                عميل جديد
-                              </Badge>
+                              <span className="text-[11px] text-[#8a94a6]">تُتاح عند الإنجاز</span>
                             )}
                           </td>
 
@@ -673,6 +840,14 @@ export default function ClientsCRMPage() {
                         </td>
                         <td className="py-3.5 px-4 text-center">
                           <div className="flex items-center justify-center gap-1">
+                            <button
+                              onClick={() => handleOpenProformaFromInquiry(inq)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#f5f0ff] text-[#7c3aed] hover:bg-[#ede9fe] text-[11px] font-bold transition-colors cursor-pointer"
+                              title="إصدار فاتورة مبدئية (عرض سعر) لهذا العميل"
+                            >
+                              <Receipt className="w-3.5 h-3.5" />
+                              <span>فاتورة مبدئية</span>
+                            </button>
                             <button
                               onClick={() => handleOpenEditInquiry(inq)}
                               className="p-1.5 rounded-lg hover:bg-[#f4f7fb] text-[#8a94a6] hover:text-[#7c3aed] transition-colors cursor-pointer"
@@ -1016,6 +1191,23 @@ export default function ClientsCRMPage() {
 
           <div>
             <label className="block text-sm font-bold text-[#18181c] mb-1.5">
+              حالة إنجاز الخدمة
+            </label>
+            <select
+              value={serviceStatus}
+              onChange={(e) =>
+                setServiceStatus(e.target.value as 'completed' | 'in_progress' | 'cancelled')
+              }
+              className="w-full px-4 py-3 rounded-2xl border border-[#e2e8f0] focus:outline-none focus:ring-2 focus:ring-[#7c3aed] text-sm bg-[#f8fafd]"
+            >
+              <option value="completed">منجزة (تتيح توليد الفاتورة فوراً)</option>
+              <option value="in_progress">قيد التنفيذ</option>
+              <option value="cancelled">ملغاة</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-bold text-[#18181c] mb-1.5">
               ملاحظات وتفاصيل إضافية
             </label>
             <textarea
@@ -1190,6 +1382,115 @@ export default function ClientsCRMPage() {
           </div>
         </div>
       </Modal>
+
+      {/* Modal: Quick Proforma Invoice from Inquiry */}
+      <Modal
+        isOpen={proformaModalOpen}
+        onClose={() => setProformaModalOpen(false)}
+        title="إصدار فاتورة مبدئية (عرض سعر)"
+        description="توليد فاتورة مبدئية للعميل المستفسر وإرسالها عبر واتساب أو طباعتها"
+      >
+        <form onSubmit={handleSubmitProformaFromInquiry} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-[#18181c] mb-1.5">
+                اسم العميل <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={proformaClientName}
+                onChange={(e) => setProformaClientName(e.target.value)}
+                className="w-full px-4 py-3 rounded-2xl border border-[#e2e8f0] focus:outline-none focus:ring-2 focus:ring-[#7c3aed] text-sm bg-[#f8fafd]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#18181c] mb-1.5">رقم الجوال</label>
+              <input
+                type="tel"
+                value={proformaPhone}
+                onChange={(e) => setProformaPhone(e.target.value)}
+                dir="ltr"
+                className="w-full px-4 py-3 rounded-2xl border border-[#e2e8f0] focus:outline-none focus:ring-2 focus:ring-[#7c3aed] text-sm bg-[#f8fafd]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-[#18181c] mb-1.5">
+                الخدمة المقترحة <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={proformaServiceName}
+                onChange={(e) => setProformaServiceName(e.target.value)}
+                className="w-full px-4 py-3 rounded-2xl border border-[#e2e8f0] focus:outline-none focus:ring-2 focus:ring-[#7c3aed] text-sm bg-[#f8fafd]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#18181c] mb-1.5">
+                السعر المبدئي (ر.س) <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="number"
+                required
+                min="0"
+                value={proformaPrice}
+                onChange={(e) =>
+                  setProformaPrice(e.target.value === '' ? '' : Number(e.target.value))
+                }
+                placeholder="مثال: 2500"
+                className="w-full px-4 py-3 rounded-2xl border border-[#e2e8f0] focus:outline-none focus:ring-2 focus:ring-[#7c3aed] text-sm bg-[#f8fafd]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#18181c] mb-1.5">
+              ملاحظات العرض المبدئي
+            </label>
+            <textarea
+              rows={2}
+              value={proformaNotes}
+              onChange={(e) => setProformaNotes(e.target.value)}
+              className="w-full px-4 py-3 rounded-2xl border border-[#e2e8f0] focus:outline-none focus:ring-2 focus:ring-[#7c3aed] text-sm bg-[#f8fafd] resize-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#f1f3f7]">
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={() => setProformaModalOpen(false)}
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              isLoading={submitting}
+              icon={<Receipt className="w-4 h-4" />}
+            >
+              إصدار الفاتورة المبدئية
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
+
+    <InvoicePreviewModal
+      invoice={previewInvoice}
+      onClose={() => setPreviewInvoice(null)}
+      onConvertToFinal={handlePreviewConvertToFinal}
+      onMarkPaid={handlePreviewMarkPaid}
+      actionLoading={invoiceActionLoading}
+    />
+    </>
   );
 }

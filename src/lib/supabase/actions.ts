@@ -22,6 +22,11 @@ import {
   ClientService,
   ClientInquiry,
   ClientAnalytics,
+  Invoice,
+  InvoiceItem,
+  InvoiceType,
+  InvoiceStatus,
+  InvoiceSummaryReport,
 } from '../types/database';
 import { readStore, writeStore } from '../store';
 import { INITIAL_PROFILES } from './mock-data';
@@ -1072,17 +1077,18 @@ export async function createClientService(data: {
   price: number;
   employee_id: string;
   service_date?: string;
+  status?: 'completed' | 'in_progress' | 'cancelled';
   notes?: string;
 }) {
   const newService: ClientService = {
-    id: `cs-${Date.now()}`,
+    id: crypto.randomUUID(),
     client_name: data.client_name.trim(),
     phone: data.phone.trim(),
     service_name: data.service_name.trim(),
     price: Number(data.price) || 0,
     employee_id: data.employee_id,
     service_date: data.service_date || new Date().toISOString().split('T')[0],
-    status: 'completed',
+    status: data.status || 'completed',
     notes: data.notes?.trim() || null,
     created_at: new Date().toISOString(),
   };
@@ -1450,6 +1456,474 @@ export async function getClientAnalytics(): Promise<ClientAnalytics> {
 }
 
 // -------------------------------------------------------------
+// Invoices Actions (نظام الفواتير البسيط وعروض الأسعار المبدئية)
+// -------------------------------------------------------------
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isUuid(val?: string | null): val is string {
+  return Boolean(val && UUID_REGEX.test(val));
+}
+
+function normalizeInvoiceItems(
+  rawItems: { id?: string; description: string; quantity: number; unit_price: number }[]
+): InvoiceItem[] {
+  return rawItems
+    .filter((it) => it.description.trim().length > 0)
+    .map((it, idx) => {
+      const qty = Math.max(1, Number(it.quantity) || 1);
+      const unitPrice = Math.max(0, Number(it.unit_price) || 0);
+      return {
+        id: it.id || `item-${Date.now()}-${idx}`,
+        description: it.description.trim(),
+        quantity: qty,
+        unit_price: unitPrice,
+        total: Math.round(qty * unitPrice * 100) / 100,
+      };
+    });
+}
+
+function computeInvoiceTotals(
+  items: InvoiceItem[],
+  discountAmount = 0,
+  taxRate = 0
+) {
+  const subtotal = items.reduce((sum, item) => sum + item.total, 0);
+  const safeDiscount = Math.min(subtotal, Math.max(0, Number(discountAmount) || 0));
+  const taxableBase = Math.max(0, subtotal - safeDiscount);
+  const safeTaxRate = Math.max(0, Number(taxRate) || 0);
+  const tax_amount = Math.round(taxableBase * (safeTaxRate / 100) * 100) / 100;
+  const total_amount = Math.round((taxableBase + tax_amount) * 100) / 100;
+  return { subtotal, discount_amount: safeDiscount, tax_rate: safeTaxRate, tax_amount, total_amount };
+}
+
+function generateNextInvoiceNumber(
+  existingInvoices: Invoice[],
+  type: InvoiceType,
+  issueDate?: string
+): string {
+  const prefix = type === 'proforma' ? 'PRO' : 'INV';
+  const year = (issueDate && issueDate.slice(0, 4)) || String(new Date().getFullYear());
+  const pattern = new RegExp(`^${prefix}-${year}-(\\d+)$`);
+  let maxSeq = 0;
+  existingInvoices.forEach((inv) => {
+    const match = inv.invoice_number?.match(pattern);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (num > maxSeq) maxSeq = num;
+    }
+  });
+  return `${prefix}-${year}-${String(maxSeq + 1).padStart(4, '0')}`;
+}
+
+export async function getInvoices(): Promise<Invoice[]> {
+  const store = readStore();
+  const profiles = await getProfiles();
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      const { data } = await supabase
+        .from('invoices')
+        .select('*')
+        .order('issue_date', { ascending: false })
+        .order('created_at', { ascending: false });
+      if (data && data.length > 0) {
+        return data.map((inv) => ({
+          ...inv,
+          items: Array.isArray(inv.items) ? inv.items : [],
+          subtotal: Number(inv.subtotal) || 0,
+          discount_amount: Number(inv.discount_amount) || 0,
+          tax_rate: Number(inv.tax_rate) || 0,
+          tax_amount: Number(inv.tax_amount) || 0,
+          total_amount: Number(inv.total_amount) || 0,
+          issuer: profiles.find((p) => p.id === inv.issued_by) || null,
+        }));
+      }
+    } catch (e) {
+      console.warn('Supabase getInvoices error:', e);
+    }
+  }
+
+  return [...(store.invoices || [])]
+    .sort((a, b) => (b.issue_date || '').localeCompare(a.issue_date || ''))
+    .map((inv) => ({
+      ...inv,
+      issuer: profiles.find((p) => p.id === inv.issued_by) || null,
+    }));
+}
+
+export async function createInvoice(data: {
+  invoice_type: InvoiceType;
+  status?: InvoiceStatus;
+  client_service_id?: string | null;
+  is_external_client: boolean;
+  client_name: string;
+  client_phone?: string | null;
+  client_email?: string | null;
+  items: { id?: string; description: string; quantity: number; unit_price: number }[];
+  discount_amount?: number;
+  tax_rate?: number;
+  issue_date?: string;
+  due_date?: string | null;
+  notes?: string | null;
+}): Promise<Invoice> {
+  const currentUser = await getCurrentUser();
+  const store = readStore();
+  const existing = store.invoices || [];
+
+  const issueDate = data.issue_date || new Date().toISOString().split('T')[0];
+  const items = normalizeInvoiceItems(data.items);
+  if (items.length === 0) {
+    throw new Error('يجب إضافة بند خدمة واحد على الأقل للفاتورة.');
+  }
+
+  const totals = computeInvoiceTotals(items, data.discount_amount, data.tax_rate);
+  const invoiceNumber = generateNextInvoiceNumber(existing, data.invoice_type, issueDate);
+  const defaultStatus: InvoiceStatus =
+    data.invoice_type === 'proforma' ? 'proforma' : data.status || 'pending';
+
+  const newInvoice: Invoice = {
+    id: crypto.randomUUID(),
+    invoice_number: invoiceNumber,
+    invoice_type: data.invoice_type,
+    status: defaultStatus,
+    client_service_id: data.client_service_id || null,
+    is_external_client: data.is_external_client,
+    client_name: data.client_name.trim(),
+    client_phone: data.client_phone?.trim() || null,
+    client_email: data.client_email?.trim() || null,
+    items,
+    ...totals,
+    issue_date: issueDate,
+    due_date: data.due_date || null,
+    issued_by: currentUser.id,
+    notes: data.notes?.trim() || null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  store.invoices = [newInvoice, ...existing];
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      const dbPayload = {
+        ...newInvoice,
+        client_service_id: isUuid(newInvoice.client_service_id) ? newInvoice.client_service_id : null,
+        issued_by: isUuid(newInvoice.issued_by) ? newInvoice.issued_by : null,
+      };
+      await supabase.from('invoices').insert([dbPayload]);
+    } catch (e) {
+      console.warn('Supabase createInvoice error:', e);
+    }
+  }
+
+  revalidatePath('/admin/invoices');
+  revalidatePath('/admin/clients');
+  return newInvoice;
+}
+
+export async function createInvoiceFromService(
+  serviceId: string,
+  options?: {
+    invoice_type?: InvoiceType;
+    status?: InvoiceStatus;
+    discount_amount?: number;
+    tax_rate?: number;
+    notes?: string;
+  }
+): Promise<Invoice> {
+  const services = await getClientServices();
+  const service = services.find((s) => s.id === serviceId);
+  if (!service) {
+    throw new Error('لم يتم العثور على الخدمة المطلوبة.');
+  }
+
+  const invoiceType: InvoiceType = options?.invoice_type || 'final';
+  if (invoiceType === 'final' && service.status !== 'completed') {
+    throw new Error('يمكن توليد فاتورة نهائية فقط للخدمات المنجزة.');
+  }
+
+  // If a final invoice already exists for this service and user asks for final, return it
+  const existingInvoices = await getInvoices();
+  if (invoiceType === 'final') {
+    const already = existingInvoices.find(
+      (inv) =>
+        inv.client_service_id === serviceId &&
+        inv.invoice_type === 'final' &&
+        inv.status !== 'cancelled'
+    );
+    if (already) {
+      return already;
+    }
+  }
+
+  const dueDateObj = new Date();
+  dueDateObj.setDate(dueDateObj.getDate() + 7);
+  const dueDate = dueDateObj.toISOString().split('T')[0];
+
+  return createInvoice({
+    invoice_type: invoiceType,
+    status: invoiceType === 'proforma' ? 'proforma' : options?.status || 'pending',
+    client_service_id: service.id,
+    is_external_client: false,
+    client_name: service.client_name,
+    client_phone: service.phone,
+    items: [
+      {
+        description: service.service_name,
+        quantity: 1,
+        unit_price: service.price,
+      },
+    ],
+    discount_amount: options?.discount_amount || 0,
+    tax_rate: options?.tax_rate || 0,
+    issue_date: new Date().toISOString().split('T')[0],
+    due_date: dueDate,
+    notes: options?.notes ?? service.notes ?? null,
+  });
+}
+
+export async function updateInvoice(
+  id: string,
+  data: {
+    invoice_type?: InvoiceType;
+    status?: InvoiceStatus;
+    client_service_id?: string | null;
+    is_external_client?: boolean;
+    client_name?: string;
+    client_phone?: string | null;
+    client_email?: string | null;
+    items?: { id?: string; description: string; quantity: number; unit_price: number }[];
+    discount_amount?: number;
+    tax_rate?: number;
+    issue_date?: string;
+    due_date?: string | null;
+    notes?: string | null;
+  }
+) {
+  const store = readStore();
+  const idx = (store.invoices || []).findIndex((inv) => inv.id === id);
+  let updatedRecord: Invoice | null = null;
+
+  if (idx !== -1) {
+    const current = store.invoices[idx];
+    const nextItems = data.items ? normalizeInvoiceItems(data.items) : current.items;
+    const nextDiscount =
+      data.discount_amount !== undefined ? data.discount_amount : current.discount_amount;
+    const nextTaxRate = data.tax_rate !== undefined ? data.tax_rate : current.tax_rate;
+    const totals = computeInvoiceTotals(nextItems, nextDiscount, nextTaxRate);
+
+    updatedRecord = {
+      ...current,
+      ...data,
+      client_name: data.client_name !== undefined ? data.client_name.trim() : current.client_name,
+      client_phone:
+        data.client_phone !== undefined ? data.client_phone?.trim() || null : current.client_phone,
+      client_email:
+        data.client_email !== undefined ? data.client_email?.trim() || null : current.client_email,
+      items: nextItems,
+      ...totals,
+      updated_at: new Date().toISOString(),
+    };
+    store.invoices[idx] = updatedRecord;
+    writeStore(store);
+  }
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      const dbUpdate = updatedRecord
+        ? {
+            invoice_type: updatedRecord.invoice_type,
+            status: updatedRecord.status,
+            client_service_id: isUuid(updatedRecord.client_service_id)
+              ? updatedRecord.client_service_id
+              : null,
+            is_external_client: updatedRecord.is_external_client,
+            client_name: updatedRecord.client_name,
+            client_phone: updatedRecord.client_phone,
+            client_email: updatedRecord.client_email,
+            items: updatedRecord.items,
+            subtotal: updatedRecord.subtotal,
+            discount_amount: updatedRecord.discount_amount,
+            tax_rate: updatedRecord.tax_rate,
+            tax_amount: updatedRecord.tax_amount,
+            total_amount: updatedRecord.total_amount,
+            issue_date: updatedRecord.issue_date,
+            due_date: updatedRecord.due_date,
+            notes: updatedRecord.notes,
+            updated_at: updatedRecord.updated_at,
+          }
+        : data;
+      await supabase.from('invoices').update(dbUpdate).eq('id', id);
+    } catch (e) {
+      console.warn('Supabase updateInvoice error:', e);
+    }
+  }
+
+  revalidatePath('/admin/invoices');
+  revalidatePath('/admin/clients');
+}
+
+export async function convertProformaToFinal(id: string, markAsPaid = false): Promise<Invoice | null> {
+  const store = readStore();
+  const existing = store.invoices || [];
+  const idx = existing.findIndex((inv) => inv.id === id);
+  if (idx === -1) return null;
+
+  const current = existing[idx];
+  const today = new Date().toISOString().split('T')[0];
+  const nextNumber =
+    current.invoice_type === 'final'
+      ? current.invoice_number
+      : generateNextInvoiceNumber(existing, 'final', today);
+
+  const updated: Invoice = {
+    ...current,
+    invoice_type: 'final',
+    invoice_number: nextNumber,
+    status: markAsPaid ? 'paid' : 'pending',
+    issue_date: today,
+    updated_at: new Date().toISOString(),
+  };
+  store.invoices[idx] = updated;
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase
+        .from('invoices')
+        .update({
+          invoice_type: 'final',
+          invoice_number: updated.invoice_number,
+          status: updated.status,
+          issue_date: updated.issue_date,
+          updated_at: updated.updated_at,
+        })
+        .eq('id', id);
+    } catch (e) {
+      console.warn('Supabase convertProformaToFinal error:', e);
+    }
+  }
+
+  revalidatePath('/admin/invoices');
+  revalidatePath('/admin/clients');
+  return updated;
+}
+
+export async function deleteInvoice(id: string) {
+  const currentUser = await getCurrentUser();
+  if (currentUser.role !== 'manager') {
+    throw new Error('غير مصرح: حذف الفواتير متاح للمدير فقط.');
+  }
+
+  const store = readStore();
+  store.invoices = (store.invoices || []).filter((inv) => inv.id !== id);
+  writeStore(store);
+
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = await createClient();
+      await supabase.from('invoices').delete().eq('id', id);
+    } catch (e) {
+      console.warn('Supabase deleteInvoice error:', e);
+    }
+  }
+
+  revalidatePath('/admin/invoices');
+  revalidatePath('/admin/clients');
+}
+
+export async function getInvoiceSummaryReport(params: {
+  periodType: 'monthly' | 'yearly';
+  year: number;
+  month?: number;
+}): Promise<InvoiceSummaryReport> {
+  const allInvoices = await getInvoices();
+  const { periodType, year, month } = params;
+
+  const yearInvoices = allInvoices.filter((inv) => {
+    if (!inv.issue_date) return false;
+    return inv.issue_date.startsWith(`${year}-`);
+  });
+
+  const periodInvoices =
+    periodType === 'monthly' && month
+      ? yearInvoices.filter((inv) => {
+          const m = parseInt(inv.issue_date.split('-')[1] || '0', 10);
+          return m === month;
+        })
+      : yearInvoices;
+
+  const finalInvoices = periodInvoices.filter(
+    (inv) => inv.invoice_type === 'final' && inv.status !== 'cancelled'
+  );
+  const paidInvoices = finalInvoices.filter((inv) => inv.status === 'paid');
+  const pendingInvoices = finalInvoices.filter((inv) => inv.status === 'pending');
+  const proformaInvoices = periodInvoices.filter(
+    (inv) => inv.invoice_type === 'proforma' && inv.status !== 'cancelled'
+  );
+
+  const monthNames = [
+    'يناير',
+    'فبراير',
+    'مارس',
+    'أبريل',
+    'مايو',
+    'يونيو',
+    'يوليو',
+    'أغسطس',
+    'سبتمبر',
+    'أكتوبر',
+    'نوفمبر',
+    'ديسمبر',
+  ];
+
+  const monthlyBreakdown = monthNames.map((monthName, idx) => {
+    const mNum = idx + 1;
+    const mInvs = yearInvoices.filter((inv) => {
+      const m = parseInt(inv.issue_date.split('-')[1] || '0', 10);
+      return m === mNum && inv.status !== 'cancelled';
+    });
+    const mFinal = mInvs.filter((i) => i.invoice_type === 'final');
+    const mPaid = mFinal.filter((i) => i.status === 'paid');
+    const mProforma = mInvs.filter((i) => i.invoice_type === 'proforma');
+
+    return {
+      month: mNum,
+      monthName,
+      finalCount: mFinal.length,
+      finalAmount: mFinal.reduce((s, i) => s + i.total_amount, 0),
+      paidAmount: mPaid.reduce((s, i) => s + i.total_amount, 0),
+      proformaCount: mProforma.length,
+      proformaAmount: mProforma.reduce((s, i) => s + i.total_amount, 0),
+    };
+  });
+
+  return {
+    periodType,
+    year,
+    month,
+    totalFinalCount: finalInvoices.length,
+    totalFinalAmount: finalInvoices.reduce((s, i) => s + i.total_amount, 0),
+    paidCount: paidInvoices.length,
+    paidAmount: paidInvoices.reduce((s, i) => s + i.total_amount, 0),
+    pendingCount: pendingInvoices.length,
+    pendingAmount: pendingInvoices.reduce((s, i) => s + i.total_amount, 0),
+    proformaCount: proformaInvoices.length,
+    proformaAmount: proformaInvoices.reduce((s, i) => s + i.total_amount, 0),
+    externalCount: periodInvoices.filter((i) => i.is_external_client).length,
+    linkedCount: periodInvoices.filter((i) => !i.is_external_client).length,
+    monthlyBreakdown,
+    invoices: periodInvoices,
+  };
+}
+
+// -------------------------------------------------------------
 // Clear All Data Action (تفريغ كامل البيانات)
 // -------------------------------------------------------------
 export async function clearAllData() {
@@ -1466,6 +1940,7 @@ export async function clearAllData() {
   store.logs = [];
   store.client_services = [];
   store.client_inquiries = [];
+  store.invoices = [];
   writeStore(store);
 
   revalidatePath('/', 'layout');

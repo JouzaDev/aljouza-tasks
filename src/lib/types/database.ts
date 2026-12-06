@@ -191,3 +191,69 @@ export interface ClientAnalytics {
   }[];
   primaryDropoffReason: string;
 }
+
+// -------------------------------------------------------------
+// نظام الفواتير البسيط (Invoices & Proforma Quotes)
+// -------------------------------------------------------------
+
+export type InvoiceType = 'final' | 'proforma';
+export type InvoiceStatus = 'proforma' | 'pending' | 'paid' | 'cancelled';
+
+export interface InvoiceItem {
+  id: string;
+  description: string;
+  quantity: number;
+  unit_price: number;
+  total: number;
+}
+
+export interface Invoice {
+  id: string;
+  invoice_number: string;
+  invoice_type: InvoiceType;
+  status: InvoiceStatus;
+  client_service_id?: string | null;
+  is_external_client: boolean;
+  client_name: string;
+  client_phone?: string | null;
+  client_email?: string | null;
+  items: InvoiceItem[];
+  subtotal: number;
+  discount_amount: number;
+  tax_rate: number;
+  tax_amount: number;
+  total_amount: number;
+  issue_date: string;
+  due_date?: string | null;
+  issued_by?: string | null;
+  issuer?: Profile | null;
+  notes?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface InvoiceSummaryReport {
+  periodType: 'monthly' | 'yearly';
+  year: number;
+  month?: number;
+  totalFinalCount: number;
+  totalFinalAmount: number;
+  paidCount: number;
+  paidAmount: number;
+  pendingCount: number;
+  pendingAmount: number;
+  proformaCount: number;
+  proformaAmount: number;
+  externalCount: number;
+  linkedCount: number;
+  monthlyBreakdown: {
+    month: number;
+    monthName: string;
+    finalCount: number;
+    finalAmount: number;
+    paidAmount: number;
+    proformaCount: number;
+    proformaAmount: number;
+  }[];
+  invoices: Invoice[];
+}

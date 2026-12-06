@@ -18,6 +18,7 @@ import {
   Shield,
   User,
   Users,
+  Receipt,
 } from 'lucide-react';
 import { Profile } from '@/lib/types/database';
 import { INITIAL_PROFILES } from '@/lib/supabase/mock-data';
@@ -90,6 +91,12 @@ export function Sidebar({ currentUser }: SidebarProps) {
       badge: 'CRM',
     },
     {
+      href: '/admin/invoices',
+      label: 'الفواتير',
+      icon: Receipt,
+      badge: 'مالي',
+    },
+    {
       href: '/admin/achievements',
       label: 'المنجزات',
       icon: Award,
@@ -135,6 +142,12 @@ export function Sidebar({ currentUser }: SidebarProps) {
       badge: null,
     },
     {
+      href: '/admin/invoices',
+      label: 'الفواتير',
+      icon: Receipt,
+      badge: null,
+    },
+    {
       href: '/admin/achievements',
       label: 'منجزاتي',
       icon: Award,
@@ -159,7 +172,7 @@ export function Sidebar({ currentUser }: SidebarProps) {
   return (
     <>
       {/* Mobile Top Header with Hamburger Toggle */}
-      <div className="lg:hidden sticky top-0 left-0 right-0 h-16 bg-white/95 backdrop-blur-md border-b border-[#e2e8f0] px-4 flex items-center justify-between z-40 shadow-xs">
+      <div className="lg:hidden sticky top-0 left-0 right-0 h-16 bg-white/95 backdrop-blur-md border-b border-[#e2e8f0] px-4 flex items-center justify-between z-40 shadow-xs print:hidden">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-2xl bg-[#f5f0ff] border border-[#e9d5ff] flex items-center justify-center">
             <CheckSquare className="w-5 h-5 text-[#7c3aed]" />
@@ -179,7 +192,7 @@ export function Sidebar({ currentUser }: SidebarProps) {
         Floating Desktop Sidebar (قائمة عائمة بحواف دائرية ومسافة من الأعلى والجوانب)
       */}
       <aside
-        className={`hidden lg:flex flex-col justify-between bg-white border border-[#e2e8f0] my-3 mr-3 ml-2 rounded-3xl shadow-md sticky top-3 h-[calc(100vh-26px)] transition-all duration-300 z-30 shrink-0 overflow-visible ${
+        className={`hidden lg:flex flex-col justify-between bg-white border border-[#e2e8f0] my-3 mr-3 ml-2 rounded-3xl shadow-md sticky top-3 h-[calc(100vh-26px)] transition-all duration-300 z-30 shrink-0 overflow-visible print:hidden ${
           isCollapsed ? 'w-20 px-2 py-5' : 'w-68 px-4 py-5'
         }`}
       >

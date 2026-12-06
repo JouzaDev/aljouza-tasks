@@ -9,11 +9,13 @@ import {
   Profile,
   ClientService,
   ClientInquiry,
+  Invoice,
 } from './types/database';
 import {
   INITIAL_PROFILES,
   INITIAL_CLIENT_SERVICES,
   INITIAL_CLIENT_INQUIRIES,
+  INITIAL_INVOICES,
 } from './supabase/mock-data';
 
 export interface DataStore {
@@ -25,6 +27,7 @@ export interface DataStore {
   profiles: (Profile & { password?: string })[];
   client_services: ClientService[];
   client_inquiries: ClientInquiry[];
+  invoices: Invoice[];
 }
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -40,6 +43,7 @@ function getDefaultStore(): DataStore {
     profiles: [...INITIAL_PROFILES],
     client_services: [...INITIAL_CLIENT_SERVICES],
     client_inquiries: [...INITIAL_CLIENT_INQUIRIES],
+    invoices: [...INITIAL_INVOICES],
   };
 }
 
@@ -70,6 +74,10 @@ export function readStore(): DataStore {
         Array.isArray(parsed.client_inquiries) && parsed.client_inquiries.length > 0
           ? parsed.client_inquiries
           : [...INITIAL_CLIENT_INQUIRIES],
+      invoices:
+        Array.isArray(parsed.invoices)
+          ? parsed.invoices
+          : [...INITIAL_INVOICES],
     };
   } catch (err) {
     console.error('Error reading store file, falling back to default store:', err);

@@ -296,3 +296,119 @@ VALUES
   ('80000000-0000-0000-0000-000000000003', 'سلطان القحطاني', '0567778899', 'استشارة تقنية فورية', 'price_high', 'طلب تقسيط الدفع أو الحصول على كود خصم ترويجي', '22222222-2222-2222-2222-222222222222')
 ON CONFLICT (id) DO NOTHING;
 
+-- ==============================================================================
+-- 8. تحديث جداول العملاء وإضافة نظام الفواتير وعروض الأسعار المبدئية (جديد)
+-- ==============================================================================
+
+-- إضافة عمود حالة الإنجاز لجدول خدمات العملاء لربط زر توليد الفاتورة بالخدمات المنجزة
+ALTER TABLE public.client_services
+  ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'completed';
+
+ALTER TABLE public.client_services
+  DROP CONSTRAINT IF EXISTS client_services_status_check;
+ALTER TABLE public.client_services
+  ADD CONSTRAINT client_services_status_check
+  CHECK (status IN ('completed', 'in_progress', 'cancelled'));
+
+-- السماح بتخزين نصوص أسباب العزوف العربية في جدول استفسارات العملاء
+ALTER TABLE public.client_inquiries
+  DROP CONSTRAINT IF EXISTS client_inquiries_reason_check;
+
+-- جدول الفواتير (يدعم الفواتير النهائية المرتبطة بخدمة، الفواتير الخارجية لعملاء جدد، والفواتير المبدئية)
+CREATE TABLE IF NOT EXISTS public.invoices (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  invoice_number TEXT NOT NULL UNIQUE,
+  invoice_type TEXT NOT NULL DEFAULT 'final' CHECK (invoice_type IN ('final', 'proforma')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('proforma', 'pending', 'paid', 'cancelled')),
+  client_service_id UUID REFERENCES public.client_services(id) ON DELETE SET NULL,
+  is_external_client BOOLEAN NOT NULL DEFAULT FALSE,
+  client_name TEXT NOT NULL,
+  client_phone TEXT,
+  client_email TEXT,
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  subtotal NUMERIC NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
+  discount_amount NUMERIC NOT NULL DEFAULT 0 CHECK (discount_amount >= 0),
+  tax_rate NUMERIC NOT NULL DEFAULT 0 CHECK (tax_rate >= 0),
+  tax_amount NUMERIC NOT NULL DEFAULT 0 CHECK (tax_amount >= 0),
+  total_amount NUMERIC NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
+  issue_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  due_date DATE,
+  issued_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- فهارس لتسريع البحث والتقارير الشهرية والسنوية للفواتير
+CREATE INDEX IF NOT EXISTS idx_invoices_number ON public.invoices(invoice_number);
+CREATE INDEX IF NOT EXISTS idx_invoices_type_status ON public.invoices(invoice_type, status);
+CREATE INDEX IF NOT EXISTS idx_invoices_issue_date ON public.invoices(issue_date);
+CREATE INDEX IF NOT EXISTS idx_invoices_client_service ON public.invoices(client_service_id);
+
+-- تفعيل سياسات الأمان (RLS) لجدول الفواتير
+ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "View invoices" ON public.invoices;
+CREATE POLICY "View invoices" ON public.invoices FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Manage invoices" ON public.invoices;
+CREATE POLICY "Manage invoices" ON public.invoices FOR ALL USING (true);
+
+-- بيانات تجريبية أولية للفواتير (مرتبطة بخدمة + خارجية + مبدئية)
+INSERT INTO public.invoices (
+  id, invoice_number, invoice_type, status, client_service_id, is_external_client,
+  client_name, client_phone, items, subtotal, discount_amount, tax_rate, tax_amount, total_amount,
+  issue_date, due_date, issued_by, notes
+)
+VALUES
+  (
+    '90000000-0000-0000-0000-000000000001',
+    'INV-2026-0001',
+    'final',
+    'paid',
+    '70000000-0000-0000-0000-000000000001',
+    FALSE,
+    'عبدالله التميمي',
+    '0501112233',
+    '[{"id":"item-1","description":"استشارة تحول رقمي","quantity":1,"unit_price":1500,"total":1500}]'::jsonb,
+    1500, 0, 0, 0, 1500,
+    CURRENT_DATE - INTERVAL '12 days',
+    CURRENT_DATE - INTERVAL '5 days',
+    '11111111-1111-1111-1111-111111111111',
+    'فاتورة خدمة منجزة ومسجلة - مدفوعة بالكامل'
+  ),
+  (
+    '90000000-0000-0000-0000-000000000002',
+    'INV-2026-0002',
+    'final',
+    'pending',
+    NULL,
+    TRUE,
+    'شركة مسار الابتكار (عميل خارجي)',
+    '0558899001',
+    '[{"id":"item-2","description":"استشارة تطوير الأعمال وبناء الهوية الرقمية","quantity":1,"unit_price":2500,"total":2500}]'::jsonb,
+    2500, 0, 0, 0, 2500,
+    CURRENT_DATE - INTERVAL '2 days',
+    CURRENT_DATE + INTERVAL '5 days',
+    '11111111-1111-1111-1111-111111111111',
+    'فاتورة خارجية لعميل جديد - بانتظار السداد'
+  ),
+  (
+    '90000000-0000-0000-0000-000000000003',
+    'PRO-2026-0001',
+    'proforma',
+    'proforma',
+    NULL,
+    TRUE,
+    'أحمد السبيعي (طلب مبدئي)',
+    '0547766554',
+    '[{"id":"item-3","description":"تصميم موقع تعريفي + استضافة لمدة سنة","quantity":1,"unit_price":4200,"total":4200}]'::jsonb,
+    4200, 0, 0, 0, 4200,
+    CURRENT_DATE,
+    CURRENT_DATE + INTERVAL '14 days',
+    '22222222-2222-2222-2222-222222222222',
+    'فاتورة مبدئية (عرض سعر) صالحة لمدة 14 يوماً'
+  )
+ON CONFLICT (id) DO NOTHING;
+
+
