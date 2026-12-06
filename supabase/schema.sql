@@ -233,7 +233,7 @@ ON CONFLICT (id) DO UPDATE SET
 -- 7. جداول إدارة العملاء (CRM) والتقارير واستفسارات العزوف (جديد)
 -- ==============================================================================
 
--- 1. جدول خدمات العملاء (سجل الخدمات المسندة للعميل والموظف والأسعار)
+-- 1. جدول خدمات العملاء (سجل الخدمات المسندة للعميل والموظف والأسعار وحالة الإنجاز)
 CREATE TABLE IF NOT EXISTS public.client_services (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   client_name TEXT NOT NULL,
@@ -242,6 +242,7 @@ CREATE TABLE IF NOT EXISTS public.client_services (
   price NUMERIC NOT NULL CHECK (price >= 0),
   employee_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
   service_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('completed', 'in_progress', 'cancelled')),
   notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -252,7 +253,7 @@ CREATE TABLE IF NOT EXISTS public.client_inquiries (
   client_name TEXT NOT NULL,
   phone TEXT NOT NULL,
   inquired_service TEXT NOT NULL,
-  reason TEXT NOT NULL CHECK (reason IN ('price_high', 'bad_timing', 'service_unavailable', 'competitor', 'other')),
+  reason TEXT NOT NULL,
   notes TEXT,
   employee_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
