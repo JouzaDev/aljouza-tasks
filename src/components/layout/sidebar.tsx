@@ -23,8 +23,7 @@ import {
 } from 'lucide-react';
 import { Profile } from '@/lib/types/database';
 import { INITIAL_PROFILES } from '@/lib/supabase/mock-data';
-import { switchDemoUser, logoutUser } from '@/lib/supabase/actions';
-import { useRouter } from 'next/navigation';
+import { switchDemoUser } from '@/lib/supabase/actions';
 
 interface SidebarProps {
   currentUser: Profile;
@@ -32,7 +31,6 @@ interface SidebarProps {
 
 export function Sidebar({ currentUser }: SidebarProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const isManager = currentUser.role === 'manager';
 
   // Collapsible state (stored in localStorage)
@@ -178,8 +176,8 @@ export function Sidebar({ currentUser }: SidebarProps) {
   };
 
   const handleLogout = async () => {
-    await logoutUser();
-    router.push('/login');
+    await fetch('/api/auth/logout', { method: 'POST' });
+    window.location.href = '/login';
   };
 
   return (

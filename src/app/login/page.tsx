@@ -9,11 +9,8 @@ import {
   EyeOff,
   AlertCircle,
 } from 'lucide-react';
-import { loginWithEmailAndPassword } from '@/lib/supabase/actions';
-import { useRouter } from 'next/navigation';
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -31,12 +28,18 @@ export default function LoginPage() {
     setError(null);
 
     try {
-      const res = await loginWithEmailAndPassword(email, password);
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      const res = await response.json();
+
       if (res.success) {
         if (res.role === 'manager') {
-          router.push('/admin/tasks');
+          window.location.href = '/admin/tasks';
         } else {
-          router.push('/my-tasks');
+          window.location.href = '/my-tasks';
         }
       } else {
         setError(res.error || 'فشل تسجيل الدخول. يرجى التحقق من صحة البيانات.');
