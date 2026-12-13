@@ -479,4 +479,97 @@ VALUES
   )
 ON CONFLICT DO NOTHING;
 
+-- ==============================================================================
+-- 10. قسم الفواتير الضريبية المعزول (ZATCA Phase 1 Tax Invoices & Business Identities)
+-- ==============================================================================
+
+-- 1. جدول هويات وأسماء العمل البائعة (لدعم اسمَي عمل أو أكثر + الشعار + اللون الأساسي)
+CREATE TABLE IF NOT EXISTS public.tax_seller_profiles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  business_name TEXT NOT NULL,
+  vat_number TEXT NOT NULL,
+  cr_number TEXT,
+  address TEXT,
+  city TEXT,
+  postal_code TEXT,
+  phone TEXT,
+  email TEXT,
+  logo_url TEXT,
+  primary_color TEXT NOT NULL DEFAULT '#18181c',
+  is_default BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 2. جدول الفواتير الضريبية الصادرة (يحفظ نسخة كاملة من البائع والمشتري والشعار واللون والبنود والضريبة)
+CREATE TABLE IF NOT EXISTS public.tax_invoices (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  document_number TEXT NOT NULL UNIQUE,
+  issue_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  hijri_date TEXT,
+  seller_profile_id UUID REFERENCES public.tax_seller_profiles(id) ON DELETE SET NULL,
+  seller_snapshot JSONB NOT NULL,
+  buyer_snapshot JSONB NOT NULL,
+  logo_url TEXT,
+  primary_color TEXT NOT NULL DEFAULT '#18181c',
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  tax_rate NUMERIC NOT NULL DEFAULT 15 CHECK (tax_rate >= 0),
+  subtotal NUMERIC NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
+  taxable_amount NUMERIC NOT NULL DEFAULT 0 CHECK (taxable_amount >= 0),
+  tax_amount NUMERIC NOT NULL DEFAULT 0 CHECK (tax_amount >= 0),
+  total_with_tax NUMERIC NOT NULL DEFAULT 0 CHECK (total_with_tax >= 0),
+  amount_in_words TEXT NOT NULL,
+  notes TEXT,
+  terms TEXT,
+  qr_code_tlv TEXT,
+  status TEXT NOT NULL DEFAULT 'issued' CHECK (status IN ('issued', 'paid', 'cancelled')),
+  created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_tax_invoices_doc ON public.tax_invoices(document_number);
+CREATE INDEX IF NOT EXISTS idx_tax_invoices_date ON public.tax_invoices(issue_date);
+CREATE INDEX IF NOT EXISTS idx_tax_invoices_seller ON public.tax_invoices(seller_profile_id);
+
+ALTER TABLE public.tax_seller_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tax_invoices ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Manage tax seller profiles" ON public.tax_seller_profiles;
+CREATE POLICY "Manage tax seller profiles" ON public.tax_seller_profiles FOR ALL USING (true);
+
+DROP POLICY IF EXISTS "Manage tax invoices" ON public.tax_invoices;
+CREATE POLICY "Manage tax invoices" ON public.tax_invoices FOR ALL USING (true);
+
+INSERT INTO public.tax_seller_profiles (
+  id, business_name, vat_number, cr_number, address, city, postal_code, phone, email, primary_color, is_default
+)
+VALUES
+  (
+    'b1000000-0000-0000-0000-000000000001',
+    'مؤسسة المسار الذكي التجارية',
+    '314222756600003',
+    '7042671706',
+    'القصيم - بريدة',
+    'بريدة',
+    '51411',
+    '',
+    'info@smartpath.com.sa',
+    '#18181c',
+    TRUE
+  ),
+  (
+    'b1000000-0000-0000-0000-000000000002',
+    'منصة الجوزاء للتدريب والتطوير',
+    '310987654300003',
+    '1010654321',
+    'الرياض - طريق الملك فهد',
+    'الرياض',
+    '12211',
+    '0500000000',
+    'billing@aljouza.sa',
+    '#7c3aed',
+    FALSE
+  )
+ON CONFLICT DO NOTHING;
+
 

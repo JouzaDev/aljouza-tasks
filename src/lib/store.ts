@@ -11,6 +11,8 @@ import {
   ClientInquiry,
   Invoice,
   TrainingEvent,
+  TaxSellerProfile,
+  TaxInvoice,
 } from './types/database';
 import {
   INITIAL_PROFILES,
@@ -18,6 +20,8 @@ import {
   INITIAL_CLIENT_INQUIRIES,
   INITIAL_INVOICES,
   INITIAL_TRAINING_EVENTS,
+  INITIAL_TAX_SELLER_PROFILES,
+  INITIAL_TAX_INVOICES,
 } from './supabase/mock-data';
 
 export interface DataStore {
@@ -31,6 +35,8 @@ export interface DataStore {
   client_inquiries: ClientInquiry[];
   invoices: Invoice[];
   training_events: TrainingEvent[];
+  tax_seller_profiles: TaxSellerProfile[];
+  tax_invoices: TaxInvoice[];
 }
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -48,6 +54,8 @@ function getDefaultStore(): DataStore {
     client_inquiries: [...INITIAL_CLIENT_INQUIRIES],
     invoices: [...INITIAL_INVOICES],
     training_events: [...INITIAL_TRAINING_EVENTS],
+    tax_seller_profiles: [...INITIAL_TAX_SELLER_PROFILES],
+    tax_invoices: [...INITIAL_TAX_INVOICES],
   };
 }
 
@@ -86,6 +94,14 @@ export function readStore(): DataStore {
         Array.isArray(parsed.training_events)
           ? parsed.training_events
           : [...INITIAL_TRAINING_EVENTS],
+      tax_seller_profiles:
+        Array.isArray(parsed.tax_seller_profiles)
+          ? parsed.tax_seller_profiles
+          : [...INITIAL_TAX_SELLER_PROFILES],
+      tax_invoices:
+        Array.isArray(parsed.tax_invoices)
+          ? parsed.tax_invoices
+          : [...INITIAL_TAX_INVOICES],
     };
   } catch (err) {
     console.error('Error reading store file, falling back to default store:', err);

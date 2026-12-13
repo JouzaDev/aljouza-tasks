@@ -287,3 +287,96 @@ export interface TrainingEvent {
   created_by?: string | null;
   created_at?: string;
 }
+
+// -------------------------------------------------------------
+// قسم الفواتير الضريبية المعزول (ZATCA Tax Invoices Module)
+// -------------------------------------------------------------
+
+export interface TaxSellerProfile {
+  id: string;
+  business_name: string;
+  vat_number: string;
+  cr_number?: string | null;
+  address?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  logo_url?: string | null;
+  primary_color: string;
+  is_default?: boolean;
+  created_at?: string;
+}
+
+export interface TaxInvoiceParty {
+  name: string;
+  vat_number?: string | null;
+  cr_number?: string | null;
+  address?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
+  phone?: string | null;
+  email?: string | null;
+}
+
+export interface TaxInvoiceItem {
+  id: string;
+  description: string;
+  quantity: number;
+  unit_price: number;
+  discount_percent: number;
+  total: number;
+}
+
+export type TaxInvoiceStatus = 'issued' | 'paid' | 'cancelled';
+
+export interface TaxInvoice {
+  id: string;
+  document_number: string;
+  issue_date: string;
+  hijri_date?: string | null;
+  seller_profile_id?: string | null;
+  seller: TaxInvoiceParty;
+  buyer: TaxInvoiceParty;
+  logo_url?: string | null;
+  primary_color: string;
+  items: TaxInvoiceItem[];
+  tax_rate: number;
+  subtotal: number;
+  taxable_amount: number;
+  tax_amount: number;
+  total_with_tax: number;
+  amount_in_words: string;
+  notes?: string | null;
+  terms?: string | null;
+  qr_code_tlv?: string | null;
+  status: TaxInvoiceStatus;
+  created_by?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface TaxInvoiceReport {
+  totalInvoices: number;
+  totalSubtotal: number;
+  totalTaxAmount: number;
+  totalWithTax: number;
+  monthlyStats: {
+    monthKey: string;
+    label: string;
+    count: number;
+    subtotal: number;
+    taxAmount: number;
+    totalWithTax: number;
+  }[];
+  sellerBreakdown: {
+    sellerName: string;
+    vatNumber: string;
+    primaryColor: string;
+    count: number;
+    subtotal: number;
+    taxAmount: number;
+    totalWithTax: number;
+  }[];
+  invoices: TaxInvoice[];
+}

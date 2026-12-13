@@ -16,6 +16,7 @@ import {
   Menu,
   X,
   Shield,
+  ShieldCheck,
   User,
   Users,
   Receipt,
@@ -94,6 +95,12 @@ export function Sidebar({ currentUser }: SidebarProps) {
       label: 'الفواتير',
       icon: Receipt,
       badge: 'مالي',
+    },
+    {
+      href: '/admin/tax-invoices',
+      label: 'الفواتير الضريبية',
+      icon: ShieldCheck,
+      badge: 'ضريبية',
     },
     {
       href: '/calendar',
