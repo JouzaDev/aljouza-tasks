@@ -17,6 +17,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Modal } from '@/components/ui/modal';
 import { TaxInvoicePreview } from '@/components/tax-invoices/tax-invoice-preview';
+import { TaxInvoiceSheet, useTaxInvoiceQr } from '@/components/tax-invoices/tax-invoice-sheet';
+import { downloadElementAsPdf } from '@/lib/pdf-download';
 import {
   formatGregorianSlash,
   formatHijriDate,
@@ -43,6 +45,7 @@ import {
   Search,
   AlertTriangle,
   X,
+  Loader2,
 } from 'lucide-react';
 import {
   Profile,
@@ -79,9 +82,14 @@ export default function TaxInvoicesPage() {
   // Isolated section tabs: 'create' | 'history' | 'reports'
   const [activeTab, setActiveTab] = useState<'create' | 'history' | 'reports'>('create');
 
-  // Preview Modal state
+  // Preview Modal & Direct PDF Download state
   const [previewInvoice, setPreviewInvoice] = useState<TaxInvoice | null>(null);
+  const [autoDownloadPreview, setAutoDownloadPreview] = useState(false);
+  const [downloadingInvoice, setDownloadingInvoice] = useState<TaxInvoice | null>(null);
+  const { qrDataUrl: directQrUrl, qrReady: directQrReady } = useTaxInvoiceQr(downloadingInvoice);
+  const directPdfRef = useRef<HTMLDivElement | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Active Seller Profile / Branding State
   const [selectedSellerId, setSelectedSellerId] = useState<string>('');
@@ -201,6 +209,28 @@ export default function TaxInvoicesPage() {
       );
     }
   }, [reportYear, reportSellerFilter]);
+
+  useEffect(() => {
+    if (!downloadingInvoice || !directQrReady) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (!directPdfRef.current || cancelled) return;
+      downloadElementAsPdf(
+        directPdfRef.current,
+        `${downloadingInvoice.document_number}-${downloadingInvoice.seller.name}`
+      )
+        .catch((err) => {
+          console.error('Row PDF download error:', err);
+        })
+        .finally(() => {
+          if (!cancelled) setDownloadingInvoice(null);
+        });
+    }, 80);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [downloadingInvoice?.id, directQrReady]);
 
   // Real-time financial calculations
   const calculations = useMemo(() => {
@@ -330,10 +360,20 @@ export default function TaxInvoicesPage() {
     setTerms('');
   };
 
-  const handleIssueAndOpen = async (e?: React.FormEvent) => {
+  const handleIssueAndOpen = async (e?: React.FormEvent, shouldDownloadPdf = true) => {
     if (e) e.preventDefault();
+    setFormError(null);
     const validItems = items.filter((it) => it.description.trim().length > 0);
-    if (!sellerName.trim() || !sellerVat.trim() || !buyerName.trim() || validItems.length === 0) {
+    if (!sellerName.trim() || !sellerVat.trim()) {
+      setFormError('يرجى إدخال اسم المنشأة البائعة والرقم الضريبي.');
+      return;
+    }
+    if (!buyerName.trim()) {
+      setFormError('يرجى إدخال اسم المشتري قبل الحفظ أو التحميل.');
+      return;
+    }
+    if (validItems.length === 0) {
+      setFormError('يرجى إضافة وصف لبند واحد على الأقل في المستند.');
       return;
     }
 
@@ -374,6 +414,7 @@ export default function TaxInvoicesPage() {
 
       await loadData();
       setDocumentNumber(computeNextDocNumber([created, ...invoices]));
+      setAutoDownloadPreview(shouldDownloadPdf);
       setPreviewInvoice(created);
     } finally {
       setSubmitting(false);
@@ -1242,6 +1283,12 @@ export default function TaxInvoicesPage() {
                     <span>متوافق مع المرحلة الأولى للفوترة الإلكترونية</span>
                   </div>
 
+                  {formError && (
+                    <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700">
+                      {formError}
+                    </div>
+                  )}
+
                   {/* Primary Action Row matching screenshot 3 */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <button
@@ -1257,7 +1304,7 @@ export default function TaxInvoicesPage() {
                     <button
                       type="button"
                       disabled={submitting}
-                      onClick={() => handleIssueAndOpen()}
+                      onClick={() => handleIssueAndOpen(undefined, false)}
                       className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl border border-[#e2e8f0] bg-white hover:bg-[#f8fafd] text-xs font-bold text-[#18181c] cursor-pointer"
                     >
                       <Printer className="w-4 h-4" />
@@ -1414,12 +1461,29 @@ export default function TaxInvoicesPage() {
                           <td className="py-3.5 px-4">
                             <div className="flex items-center justify-center gap-1">
                               <button
-                                onClick={() => setPreviewInvoice(inv)}
+                                onClick={() => setDownloadingInvoice(inv)}
+                                disabled={downloadingInvoice?.id === inv.id}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#18181c] text-white hover:opacity-90 text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                                title="تحميل ملف الفاتورة بصيغة PDF مباشرة"
+                              >
+                                {downloadingInvoice?.id === inv.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Download className="w-3.5 h-3.5" />
+                                )}
+                                <span>تحميل</span>
+                              </button>
+
+                              <button
+                                onClick={() => {
+                                  setAutoDownloadPreview(false);
+                                  setPreviewInvoice(inv);
+                                }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#f5f0ff] text-[#7c3aed] hover:bg-[#ede9fe] text-[11px] font-bold cursor-pointer"
-                                title="عرض وتحميل PDF"
+                                title="معاينة الفاتورة الضريبية"
                               >
                                 <Eye className="w-3.5 h-3.5" />
-                                <span>PDF</span>
+                                <span>عرض</span>
                               </button>
 
                               <button
@@ -1683,10 +1747,30 @@ export default function TaxInvoicesPage() {
       {/* ZATCA Printable Tax Invoice Preview */}
       <TaxInvoicePreview
         invoice={previewInvoice}
-        onClose={() => setPreviewInvoice(null)}
+        onClose={() => {
+          setPreviewInvoice(null);
+          setAutoDownloadPreview(false);
+        }}
         onMarkPaid={handleMarkPaid}
         actionLoading={actionLoading}
+        autoDownloadPdf={autoDownloadPreview}
+        onAutoDownloadDone={() => setAutoDownloadPreview(false)}
       />
+
+      {/* Off-screen PDF renderer for direct Download button in Actions column */}
+      {downloadingInvoice && (
+        <div
+          aria-hidden="true"
+          className="fixed -left-[10000px] top-0 pointer-events-none bg-white print:hidden"
+        >
+          <TaxInvoiceSheet
+            ref={directPdfRef}
+            invoice={downloadingInvoice}
+            qrDataUrl={directQrUrl}
+            forceDesktopLayout
+          />
+        </div>
+      )}
     </>
   );
 }
